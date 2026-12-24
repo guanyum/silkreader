@@ -1,0 +1,8 @@
+{
+  "stages": ["unknown", "worker", "session_open", "page_open", "navigate", "page_check", "response_parse", "response_wait", "thread_scroll", "session_persist", "capture_upload", "capture_validate", "failure_upload"],
+  "reasons": ["unknown", "login_required", "account_challenge", "unexpected_redirect", "auth_missing", "browser_missing", "browser_closed", "timeout", "response_missing", "response_parse_failed", "target_missing", "capture_rejected", "worker_exit", "worker_start", "worker_ipc", "worker_timeout", "network_error"],
+  "errorTypes": ["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "TimeoutError", "ProtocolError", "unknown"],
+  "systemCodes": ["ENOENT", "EACCES", "ENOSPC", "ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EPIPE", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_REFUSED", "ERR_TIMED_OUT", "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_TUNNEL_CONNECTION_FAILED", "ERR_ABORTED", "ERR_CERT_AUTHORITY_INVALID"],
+  "signals": ["SIGTERM", "SIGKILL", "SIGSEGV", "SIGABRT", "SIGBUS"],
+  "files": ["fetch-post.mjs", "post-fetch-worker.mjs", "playwright-runtime.mjs", "post-fetch-client.mjs", "service.mjs", "x-response-parser.mjs"]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "Silk Reader",
+  "short_name": "Silk Reader",
+  "description": "个人 X 信息时间线与采集管理",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/apple-touch-icon-20260922.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/web-app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-thread.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

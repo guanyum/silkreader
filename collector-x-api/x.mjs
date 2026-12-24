@@ -1,0 +1,317 @@
+import { articleId, parseArticle } from './article.mjs'
+
+// All identifiers stay strings, including the outer event of a repost.
+export const validId = (id) => typeof id === 'string' && /^[1-9]\d{0,24}$/.test(id)
+const articleExpansions = 'article.cover_media,article.media_entities'
+const fields = (modern, expandArticles) => ({
+  [modern ? 'post.fields' : 'tweet.fields']:
+    'created_at,entities,attachments,article,conversation_id,lang,public_metrics,' +
+    (modern ? 'note_post' : 'author_id,referenced_tweets,note_tweet'),
+  expansions:
+    'author_id,attachments.media_keys,' +
+    (expandArticles ? articleExpansions + ',' : '') +
+    (modern ? 'referenced_posts' : 'referenced_tweets.id,referenced_tweets.id.author_id'),
+  'user.fields': 'id,name,username,profile_image_url',
+  'media.fields': 'media_key,type,url,preview_image_url,variants,width,height,duration_ms',
+})
+export class ApiError extends Error {
+  constructor(message, status = 0, retryAt = 0) {
+    super(message)
+    this.status = status
+    this.retryAt = retryAt
+  }
+}
+export function client(accessToken, transport = fetch) {
+  let modern = true
+  const unsupported = new Set()
+  async function get(path, query = {}, posts = true, retryFields = true, retryAuth = true) {
+    const url = new URL('https://api.x.com/2/' + path)
+    const single = /^tweets\/\d+$/.test(path)
+    const endpoint = path.replace(/\/\d+/g, '/:id')
+    const params = single ? {
+      [modern ? 'post.fields' : 'tweet.fields']: 'article,entities',
+      expansions: articleExpansions,
+      'media.fields': 'media_key,type,url',
+    } : fields(modern, !unsupported.has(endpoint))
+    url.search = new URLSearchParams({ ...(posts ? params : {}), ...query }).toString()
+    const token = await accessToken(false)
+    const r = await transport(url, {
+      headers: { Authorization: 'Bearer ' + token },
+      signal: AbortSignal.timeout(18000),
+      redirect: 'error',
+    })
+    const body = await r.json().catch(() => null)
+    if (r.status === 401 && retryAuth) {
+      await accessToken(true, token)
+      return get(path, query, posts, retryFields, false)
+    }
+    // Some timeline endpoints do not accept article expansions. Keep the
+    // original polling field set available independently of single-post lookup.
+    if (r.status === 400 && posts && !single && !unsupported.has(endpoint)
+        && /article\.(cover_media|media_entities)|expansions/i.test(JSON.stringify(body))) {
+      unsupported.add(endpoint)
+      return get(path, query, posts, retryFields, retryAuth)
+    }
+    if (
+      r.status === 400 &&
+      posts &&
+      retryFields &&
+      /(?:post|tweet)\.fields|expansions|note_(?:post|tweet)|referenced_(?:posts|tweets)/i.test(
+        JSON.stringify(body),
+      )
+    ) {
+      modern = !modern
+      return get(path, query, posts, false, retryAuth)
+    }
+    if (!r.ok || !body)
+      throw new ApiError(
+        {
+          400: 'X 拒绝了查询参数，请检查搜索语法',
+          401: 'X 授权已失效',
+          403: 'X 账号无权读取此内容',
+          404: 'X 找不到此内容',
+          429: 'X 请求受限，稍后重试',
+        }[r.status] || 'X 请求失败 (' + r.status + ')',
+        r.status,
+        Number(r.headers.get('x-rate-limit-reset')) * 1000,
+      )
+    return body
+  }
+  async function user(handle) {
+    const username = handle.replace(/^@/, '')
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(username)) throw new Error('X 账号格式无效')
+    const { data } = await get('users/by/username/' + username, {}, false)
+    if (!validId(data?.id) || !data.username) throw new Error('无法确认作者身份')
+    return data
+  }
+  async function hydrate(json) {
+    const included = json.includes || {}
+    const entries = Array.isArray(json.data) ? json.data : json.data ? [json.data] : []
+    const embedded = included.posts || included.tweets || []
+    const missing = [
+      ...new Set(
+        entries.flatMap((p) =>
+          references(p)
+            .filter((r) => isRT(r) && validId(r.id) && !embedded.some((x) => x.id === r.id))
+            .map((r) => r.id),
+        ),
+      ),
+    ]
+    if (missing.length) {
+      const roots = await get('tweets', { ids: missing.join(',') })
+      if (!missing.every((id) => roots.data?.some((p) => p.id === id))) throw new Error('转发原帖尚未补齐')
+      included.posts = [...embedded, ...roots.data]
+      for (const key of ['users', 'media'])
+        included[key] = [...(included[key] || []), ...(roots.includes?.[key] || [])]
+    }
+    const observations = parsePosts({ ...json, includes: included })
+    if (observations.length !== entries.length) throw new Error('X 返回的主记录不完整')
+    return observations
+  }
+  async function search(query) {
+    const results = new Map()
+    let next
+    const pages = new Set()
+    do {
+      let json, items
+      try {
+        json = await get('tweets/search/recent', {
+          query,
+          sort_order: 'recency',
+          max_results: '30',
+          ...(next ? { next_token: next } : {}),
+        })
+        items = await hydrate(json)
+        if (!items.length && json.meta?.result_count !== 0) throw new Error('X 搜索未返回有效结果')
+      } catch (error) {
+        if (results.size && !error.status) return { results: [...results.values()], partial: true }
+        throw error
+      }
+      for (const item of items) {
+        const saved = results.get(item.xPostId)
+        if (saved?.links[0]?.cardType === 'x_article' &&
+            (item.links[0]?.cardType !== 'x_article' || (saved.articleText && !item.articleText))) continue
+        results.set(item.xPostId, item)
+      }
+      if (json.errors?.length && !items.length) throw new Error('X 搜索未返回完整结果')
+      if (json.errors?.length) return { results: [...results.values()].slice(0, 30), partial: true }
+      next = json.meta?.next_token
+      if (next && (pages.has(next) || pages.size >= 9)) {
+        if (results.size) return { results: [...results.values()].slice(0, 30), partial: true }
+        throw new Error('X 返回重复的搜索游标')
+      }
+      pages.add(next)
+    } while (next && results.size < 30)
+    return { results: [...results.values()].slice(0, 30), partial: false }
+  }
+  async function author(handle,beforeId) {
+    if (beforeId !== undefined && !validId(beforeId)) throw new Error('无效历史边界')
+    const info = await user(handle)
+    const json = await get('users/' + info.id + '/tweets', { max_results: '50', ...(beforeId ? { until_id: beforeId } : {}) })
+    if (!json.data?.length && (json.errors?.length || json.meta?.result_count !== 0))
+      throw new Error('作者时间线读取失败')
+    return (await hydrate(json)).filter((x) => x.authorId === info.id).slice(0, 50)
+  }
+  async function continuations(root) {
+    if (!validId(root.authorId) || !validId(root.xPostId) || !root.replyCount) return []
+    const found = [],
+      seen = new Set()
+    let cursor
+    // A bounded author timeline works for posts outside recent keyword search.
+    do {
+      const json = await get('users/' + root.authorId + '/tweets', {
+        since_id: root.xPostId,
+        max_results: '100',
+        ...(cursor ? { pagination_token: cursor } : {}),
+      })
+      const rows = await hydrate(json)
+      found.push(
+        ...rows.filter(
+          (p) =>
+            p.authorId === root.authorId &&
+            p.isReply &&
+            (!root.conversationId || p.conversationId === root.conversationId),
+        ),
+      )
+      cursor = json.meta?.next_token
+      if (seen.has(cursor)) break
+      seen.add(cursor)
+    } while (cursor && seen.size < 3)
+    // Server accepts at most twenty. Only include descendants, oldest parents first.
+    const accepted = new Set([root.xPostId]),
+      thread = []
+    found.sort((a, b) => (BigInt(a.xPostId) < BigInt(b.xPostId) ? -1 : 1))
+    for (const p of found) {
+      if (!accepted.has(p.replyToXPostId) || accepted.has(p.xPostId)) continue
+      accepted.add(p.xPostId)
+      thread.push(p)
+      if (thread.length === 20) break
+    }
+    return thread
+  }
+  async function lookup(ids) {
+    if (!ids.length || ids.length > 100 || !ids.every(validId)) throw new Error('帖子 ID 无效')
+    return hydrate(await get('tweets', { ids: ids.join(',') }))
+  }
+  async function page(source) {
+    const list = source.kind === 'list',
+      feed = source.kind === 'following'
+    const target = list ? source.listId : source.userId
+    if (!validId(target)) throw new Error('缺少来源 ID')
+    const route = list
+      ? 'lists/' + target + '/tweets'
+      : 'users/' + target + (feed ? '/timelines/reverse_chronological' : '/tweets')
+    const query = { max_results: '100' }
+    if (!list) {
+      if (source.sinceId) query.since_id = source.sinceId
+      else query.start_time = new Date(source.enabledAt).toISOString().replace(/\.\d+Z$/, 'Z')
+    }
+    if (source.cursor) query.pagination_token = source.cursor
+    const response = await get(route, query)
+    if (!Array.isArray(response.data) && response.meta?.result_count !== 0) throw new Error('时间线没有有效结果')
+    if (
+      response.errors?.length &&
+      (!response.data?.length ||
+        response.errors.some((e) => e.parameter === 'ids') ||
+        response.meta?.result_count > response.data.length)
+    )
+      throw new Error('时间线返回部分主记录')
+    const items = await hydrate(response)
+    if (
+      items.some(
+        (x) =>
+          !Number.isFinite(Date.parse(x.publishedAt)) ||
+          !x.authorHandle ||
+          (x.isRepost && !x.repostPost?.authorHandle),
+      )
+    )
+      throw new Error('主记录缺少发布时间或作者')
+    return { observations: items, next: response.meta?.next_token || null }
+  }
+  async function article(postXId, expectedId) {
+    if (!validId(postXId) || !validId(expectedId)) throw new ApiError('文章标识无效', 400)
+    const json = await get('tweets/' + postXId)
+    if (json.data?.id !== postXId) throw new ApiError('X 未返回目标帖子', 404)
+    const [item] = parsePosts(json)
+    const card = item.links[0]
+    if (card?.cardType !== 'x_article' || articleId(card.url) !== expectedId ||
+        typeof card.title !== 'string' || !card.title.trim() || !item.articleText || item.articleTruncated || json.errors?.length)
+      throw new ApiError('X 未返回可验证的文章全文', 422)
+    return item
+  }
+  return { get, user, search, author, lookup, page, continuations, article }
+}
+const references = (p) => p.referenced_posts || p.referenced_tweets || []
+const isRT = (r) => r.type === 'retweeted' || r.type === 'reposted'
+export function parsePosts(json) {
+  const { users = [], media = [], posts, tweets = [] } = json.includes || {}
+  const rows = Array.isArray(json.data) ? json.data : json.data ? [json.data] : []
+  function build(p, nested = false) {
+    const u = users.find((u) => u.id === p.author_id)
+    const note = p.note_post || p.note_tweet
+    const links = (note?.entities?.urls || p.entities?.urls || []).map((l) => ({
+      shortUrl: l.url,
+      url: l.unwound_url || l.expanded_url || l.url,
+      displayUrl: l.display_url,
+      title: l.title,
+      description: l.description,
+      imageUrl: l.images?.[0]?.url,
+    }))
+    const mediaItems = (p.attachments?.media_keys || []).flatMap((key) => {
+      const m = media.find((x) => x.media_key === key)
+      if (!m) return []
+      if (m.type === 'photo') return m.url ? [{ type: 'image', url: m.url }] : []
+      const variants = m.variants || []
+      const mp4 = variants
+        .filter((v) => v.content_type === 'video/mp4')
+        .sort((a, b) => (b.bit_rate || 0) - (a.bit_rate || 0))[0]
+      const hls = variants.find((v) => /mpegurl/i.test(v.content_type))
+      return mp4 || hls
+        ? [
+            {
+              type: 'video',
+              url: mp4?.url || hls.url,
+              hlsUrl: hls?.url,
+              posterUrl: m.preview_image_url,
+              durationMs: m.duration_ms,
+            },
+          ]
+        : []
+    })
+    const refs = references(p)
+    const reply = refs.find((r) => r.type === 'replied_to')?.id || null
+    const quote = refs.find((r) => r.type === 'quoted')?.id
+    const repost = refs.find(isRT)?.id
+    const related = (id) => {
+      if (nested || !validId(id) || id === p.id) return null
+      const record = (posts || tweets).find((x) => x.id === id)
+      return record ? build(record, true) : { xPostId: id, text: '' }
+    }
+    const article = parseArticle(p.article, media, links)
+    const text = note?.text || p.text || p.article?.title || ''
+    return {
+      xPostId: p.id,
+      sourceUrl: 'https://x.com/' + (u?.username || 'i/web') + '/status/' + p.id,
+      authorId: p.author_id,
+      authorHandle: u?.username ? '@' + u.username : null,
+      authorName: u?.name,
+      authorAvatarUrl: u?.profile_image_url,
+      sourceLanguage: p.lang,
+      publishedAt: p.created_at,
+      ...(nested ? { text } : { bodyText: text }),
+      links,
+      ...article,
+      mediaItems,
+      isReply: Boolean(reply),
+      replyToXPostId: reply,
+      parentXPostId: reply,
+      replyCount: p.public_metrics?.reply_count || 0,
+      isRepost: Boolean(repost),
+      repostPost: related(repost),
+      quotePost: related(quote),
+      conversationId: p.conversation_id,
+      extractionMethod: 'x-api-v2',
+    }
+  }
+  return rows.filter((x) => validId(x.id)).map((p) => build(p))
+}

@@ -1,0 +1,36 @@
+import { Switch } from './ui/switch';
+import type { CSSProperties } from 'react';
+import { Check, Clock3, Sparkles, ArrowLeft } from 'lucide-react';
+import { listFilterActionClass, listFilterChipClass, listFilterDateIconClass, listFilterHeaderClass, listFilterUnreadClass, listFilterValuesClass } from '../lib/toolbar-layout';
+
+type Props = {
+  filter: { qualityMin: number; qualityMax: number; dateRange: string };
+  accent: string;
+  onBack: () => void;
+  inTopic?: boolean;
+  recommendedOnly: boolean;
+  onRecommendedChange: (value: boolean) => void;
+};
+
+// Topic directory and detail show the job's frozen snapshot, never editable filters.
+export function TopicFilterToolbar({ filter, accent, onBack, inTopic, recommendedOnly, onRecommendedChange }: Props) {
+  const dateLabel = filter.dateRange === 'all' ? '全部' : filter.dateRange;
+  return <header data-topic-filter-toolbar data-toolbar-blank className={listFilterHeaderClass} style={{ '--topic-filter-accent': accent } as CSSProperties}>
+    <button type="button" className={`${listFilterActionClass} text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`} onClick={onBack} aria-label={inTopic ? "返回主题列表" : "返回普通列表"}><ArrowLeft className="size-5" aria-hidden="true" /></button>
+    <div data-topic-fixed-filters data-toolbar-blank role="group" aria-label="主题固定筛选，只读" className="flex min-w-0 flex-1 items-center gap-1.5 max-sm:gap-[3px]">
+      <div className={listFilterValuesClass}>
+        <span className={`${listFilterUnreadClass} topic-filter-value topic-filter-value--unread`} aria-label="固定阅读状态：未读">
+          <span data-topic-unread-icon className="inline-flex h-3.5 w-6 shrink-0 items-center justify-center" aria-hidden="true"><Check className="size-4" /></span>未读
+        </span>
+        <span className={`${listFilterChipClass} topic-filter-value`} aria-label={`固定质量分数 ${filter.qualityMin} 到 ${filter.qualityMax}`}>
+          <Sparkles className="size-4" aria-hidden="true" />{filter.qualityMin}–{filter.qualityMax}
+        </span>
+        <span className={`${listFilterChipClass} topic-filter-value`} aria-label={`固定时间范围 ${dateLabel}`}>
+          <Clock3 className={listFilterDateIconClass} aria-hidden="true" />{dateLabel}
+        </span>
+      </div>
+      <span className="shrink-0 text-[11px] leading-4 text-muted-foreground max-[359px]:sr-only">已固定</span>
+    </div>
+    <label data-topic-recommendation-control className={`${listFilterUnreadClass} ml-auto topic-recommendation-control`}>推荐<Switch checked={recommendedOnly} onCheckedChange={onRecommendedChange} size="sm" aria-label="只看推荐帖子" /></label>
+  </header>;
+}

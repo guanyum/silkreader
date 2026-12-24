@@ -1,0 +1,7 @@
+.keyword-search{display:flex;align-items:center;gap:5px;width:100%;min-width:0}
+.keyword-search .keyword-query,.keyword-search .keyword-query:is(:focus,:focus-visible){flex:1;min-width:0;height:40px;padding:0 10px;border:0;outline:0;box-shadow:none;border-radius:9px;appearance:none;background:var(--muted);color:var(--foreground);font-size:16px;caret-color:var(--foreground)}
+.keyword-submit,.keyword-cancel{display:inline-grid;place-items:center;flex:none;min-height:44px}
+.keyword-submit{position:relative;isolation:isolate;min-width:44px;color:var(--primary-foreground);font-size:13px;font-weight:600}
+.keyword-submit::before{content:"";position:absolute;inset:2px 0;background:var(--primary);border-radius:9px;z-index:-1}
+.keyword-submit:disabled{opacity:.55}
+.keyword-cancel{width:32px;color:var(--muted-foreground)}

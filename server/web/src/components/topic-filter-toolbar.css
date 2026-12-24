@@ -1,0 +1,14 @@
+/* Selected style 07: shared list geometry, a pale version of the topic category. */
+.topic-filter-value {
+  background: color-mix(in srgb, var(--topic-filter-accent) 7%, var(--card));
+  color: color-mix(in srgb, var(--topic-filter-accent) 45%, var(--foreground));
+  cursor: default;
+}
+.topic-filter-value--unread { border-color: transparent; }
+.topic-filter-value svg { flex-shrink: 0; }
+
+/* Selected recommendation style 01, with the ordinary toolbar control geometry. */
+.topic-recommendation-control { color: #df2185; background: color-mix(in srgb, #df2185 7%, var(--card)); border-color: transparent; }
+.topic-recommendation-control [data-slot='switch'][data-checked] { background: #df2185; }
+.topic-recommendation-control [data-slot='switch'][data-unchecked] { background: color-mix(in srgb, #df2185 25%, var(--card)); }
+.topic-post-recommendation { color: #df2185; }

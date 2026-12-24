@@ -1,0 +1,12 @@
+{
+  "name": "collector-xyz",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "dependencies": {
+    "playwright": "1.55.0"
+  }
+}

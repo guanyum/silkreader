@@ -1,0 +1,338 @@
+.silk-film-shade {
+  position: fixed; inset: 0; z-index: 170; background: rgb(12 17 31 / .71);
+  -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px);
+}
+.silk-cinema[hidden] { display: none; }
+.silk-cinema {
+  --film-header: 54px;
+  --film-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  position: fixed; z-index: 171;
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    var(--film-bottom) env(safe-area-inset-left, 0px);
+  max-width: 860px; margin-inline: auto; color: white; outline: none; isolation: isolate;
+}
+.silk-film-frame { position: absolute; inset: 0; }
+.silk-film-scroll, .silk-film-text {
+  width: 100%; height: 100%; overflow: hidden auto; overscroll-behavior: contain;
+  scrollbar-width: none;
+  overflow-anchor: none; touch-action: manipulation;
+}
+.silk-film-scroll::-webkit-scrollbar { display: none; }
+.silk-film-scroll {
+  position: relative; scroll-snap-type: y mandatory;
+  /* Keep the same snap distance across mixed layouts. Each slide accounts
+     for the bottom inset, including any space below its visible controls. */
+  height: calc(100% + var(--film-bottom));
+}
+.silk-film-scroll[aria-hidden=true] { visibility: hidden; }
+.silk-film-scroll[data-sliding] .silk-film-info { pointer-events: none; }
+.silk-film-scroll[data-sliding] .silk-film-page { transform: translateY(var(--video-drag, 0)); }
+.silk-film-page {
+  --action-height: 44px;
+  padding-bottom: var(--film-bottom);
+  height: 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow: clip;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+}
+/* Center the visible 22px channel row with the film and both title lines.
+   The rest of the tap target extends into the space below that row. */
+.silk-film-page[data-portrait=true] {
+  --target-tail: calc(var(--action-height) - 22px);
+  --portrait-inset: max(var(--film-bottom), var(--target-tail));
+  padding-block: var(--portrait-inset) calc(var(--portrait-inset) - var(--target-tail));
+}
+.silk-film-stage {
+  --ratio: calc(16 / 9);
+  margin-top: var(--film-header);
+  width: 100%; aspect-ratio: var(--ratio); flex: 0 1 auto; min-height: 0;
+  display: grid; place-items: center; grid-template: 100% / 100%;
+  container-type: size; isolation: isolate;
+}
+.silk-film-stage[data-shape=portrait] { --ratio: calc(9 / 16); margin-top: 0; }
+.silk-film-stage[data-shape=square] { --ratio: 1; }
+.silk-film-stage > * { grid-area: 1 / 1; }
+.silk-film-standby, .silk-film {
+  width: min(100%, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio);
+  height: auto; max-height: 100%; min-width: 0; min-height: 0;
+  border-radius: 13px; overflow: hidden; object-fit: cover;
+}
+.silk-film-stage[data-shape=native] .silk-film-standby { object-fit: contain; }
+.silk-film :is(video, iframe) { display: block; width: 100%; height: 100%; border: none; object-fit: contain; }
+.silk-film[data-loading=true] { opacity: 0; pointer-events: none; }
+.silk-film-loading { pointer-events: none; background:#1119; padding: 8px; border-radius: 50%; }
+.silk-film-error { z-index: 1; display: grid; gap: 16px; text-align: center; padding: 20px; border-radius: 20px; background: #111d; }
+.silk-film-error div, .silk-film-error button { display: flex; gap: 8px; align-items: center; }
+.silk-film-error :is(button, a) { padding: 8px 14px; border-radius: 22px; background: #ffffff29; }
+.silk-film-error[data-hls] { max-width: calc(100% - 12px); padding: 14px; gap: 12px; }
+.silk-film-error[data-hls] div { flex-wrap: wrap; justify-content: center; }
+.silk-film-error[data-hls] :is(button, a) { font-size: 14px; padding: 10px; white-space: nowrap; }
+.silk-dismiss, .silk-film-nav button {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  background: rgb(20 27 42 / .6); color: white;
+}
+.silk-dismiss, .silk-film-tools {
+  position: fixed; z-index: 2; top: calc(5px + env(safe-area-inset-top, 0px));
+}
+.silk-dismiss[inert], .silk-film-tools[inert] {
+  opacity: 0; pointer-events: none; visibility: hidden;
+}
+.silk-dismiss {
+  right: calc(5px + env(safe-area-inset-right, 0px)); width: 44px; height: 44px;
+  border: 3px solid transparent; background: rgb(16 23 38 / .68) padding-box;
+}
+.silk-film-tools {
+  left: calc(5px + env(safe-area-inset-left, 0px)); display: flex; gap: 3px;
+}
+.silk-film-layout { position: relative; display: flex; padding-inline: 3px; }
+.silk-loop-trigger {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border: 3px solid transparent; border-radius: 50%; touch-action: manipulation;
+  background: rgb(16 23 38 / .74) padding-box; color: white;
+}
+/* The menu shares the frame’s coordinate system even when turned 90 degrees. */
+.silk-loop-anchor { position: relative; }
+.silk-loop-position { z-index: 1; }
+.silk-loop-menu {
+  display: grid; grid-template-columns: 52px 62px 82px; padding-inline: 3px;
+  border-radius: 28px; background: #fdfdfd; color: #2b3038;
+  box-shadow: 0 8px 28px #08112640, 0 0 0 .5px #0001;
+}
+.silk-loop-menu button {
+  position: relative; height: 44px; border-radius: 23px; font-size: 14px;
+  touch-action: manipulation; white-space: nowrap;
+}
+.silk-loop-menu button[aria-pressed=true] {
+  border: 4px solid transparent; border-inline-width: 1px; background: #e7e8ea padding-box;
+  color: #171b21; font-weight: 600;
+}
+.silk-loop-menu button[aria-pressed=false] + button[aria-pressed=false]::after {
+  content: ""; position: absolute; left: 0; top: 15px; height: 14px; width: 1px; background: #e1e2e3;
+}
+.silk-film-layout::before, .silk-film-layout::after {
+  position: absolute; content: ""; pointer-events: none; border-radius: 40px;
+}
+.silk-film-layout::before {
+  inset: 3px; background: rgb(16 23 38 / .74); box-shadow: inset 0 0 0 .8px #ffffff14;
+}
+.silk-film-layout::after {
+  left: 6px; top: 6px; bottom: 6px; width: 38px; background: #fafaff;
+}
+[data-layout=portrait] .silk-film-layout::after { transform: translateX(44px); }
+[data-layout=landscape] .silk-film-layout::after { transform: translateX(88px); }
+.silk-film-layout button {
+  position: relative; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 24px; color: #e1e4f0; touch-action: manipulation;
+}
+.silk-film-layout button[aria-pressed=true] { color: #191e30; }
+@media (prefers-reduced-motion: no-preference) {
+  .silk-dismiss[inert], .silk-film-tools[inert] { transition: opacity .16s ease, visibility .16s; }
+  .silk-loop-menu { transition: transform .16s ease, opacity .16s ease; }
+  .silk-loop-menu[data-starting-style] { opacity: 0; transform: translateY(-5px); }
+  .silk-film-layout::after { transition: transform .22s cubic-bezier(.2,.7,.25,1); }
+  .silk-film-layout button { transition: color .19s ease; }
+}
+.silk-film-info {
+  --title-rows: 4;
+  --title-line: 1.39em;
+  --title-limit: calc(var(--title-rows) * var(--title-line));
+  --meta-gap: 3px;
+  --next-height: 40px;
+  width: 100%; flex: none; margin-top: 8px; padding-inline: 16px;
+  font-size: 16px; text-shadow: 0 1px 3px #0f172a75;
+}
+/* Center the player against the full caption budget. Short captions let the
+   controls follow the last line, leaving any spare space below the footer. */
+.silk-film-page[data-landscape=false] .silk-film-info {
+  height: calc(var(--title-limit) + var(--meta-gap) + var(--action-height) + var(--next-height));
+}
+.silk-film-page[data-portrait=true] .silk-film-info {
+  --title-rows: 2; --meta-gap: 1px; margin-top: 6px;
+}
+.silk-film-page[data-portrait=true] .silk-film-info:not(:has(.silk-film-next)) { --next-height: 0px; }
+/* Use the blank part of the channel tap targets for the passive label.
+   Only reserve extra room where the home indicator needs that space. */
+.silk-film-page[data-portrait=true] .silk-film-info:has(.silk-film-next[data-end=true]) {
+  --next-height: min(var(--target-tail), env(safe-area-inset-bottom, 0px));
+}
+.silk-film-page[data-portrait=true] .silk-film-next[data-end=true] {
+  height: var(--target-tail); margin-top: calc(-1 * var(--target-tail));
+  font-size: min(13px, var(--target-tail)); line-height: 1; pointer-events: none;
+}
+.silk-film-page[data-portrait=true] :is(.silk-film-author, .silk-film-platform, .silk-film-actions button) {
+  padding-bottom: var(--target-tail);
+}
+.silk-film-title {
+  display: flex; align-items: flex-start; max-height: var(--title-limit);
+  width: 100%; overflow: hidden; text-align: start; font-size: inherit; font-weight: 600;
+  line-height: var(--title-line); overflow-wrap: anywhere; text-wrap: pretty;
+}
+.silk-film-lines {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--title-rows);
+  overflow: hidden; width: 100%; min-width: 0;
+}
+.silk-film-tags { font-size: max(13px, 1em - 2px); line-height: 1.3; font-weight: 400; color: #e3e5ec; }
+.silk-film-meta, .silk-film-author, .silk-film-platform, .silk-film-actions, .silk-film-next, .silk-film-next button {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+}
+.silk-film-meta { margin: var(--meta-gap) -8px 0 0; font-size: 13px; }
+.silk-film-author { font-size: 14px; font-weight: 600; gap: 4px; }
+.silk-film-author svg, .silk-film-platform svg { flex: none; }
+.silk-film-meta .silk-film-author { flex: none; max-width: 47%; }
+.silk-film-platform { color: #e0e2e9; overflow: hidden; }
+.silk-film-meta:has(.silk-film-badge) .silk-film-author { flex-shrink: 1; }
+.silk-film-platform:has(.silk-film-badge) { flex: none; }
+.silk-film-badge {
+  display: inline-block; flex: none; white-space: nowrap;
+  padding: 2px 6px; border-radius: 6px; background: #303641dc; color: #e0e2e9;
+  font-size: 11px; font-weight: 600; line-height: 16px; text-shadow: none;
+}
+.silk-film-auto { display: grid; place-items: center; height: var(--action-height); touch-action: manipulation; }
+.silk-film-auto .silk-film-badge { background: #512707e6; color: #ffbd77; }
+.silk-quality-position { width: min(268px, 100% - 32px); z-index: 3; }
+.silk-quality-note {
+  border-radius: 14px; padding: 12px 16px; color: white; background: #161b26f5;
+  font-size: 14px; line-height: 1.55; box-shadow: 0 4px 24px #0003; text-wrap: pretty;
+}
+@media (max-width: 360px) {
+  .silk-film-actions button { max-width: 36px; }
+  .silk-film-meta .silk-film-author { max-width: 42%; }
+  .silk-film-duration { display: none; }
+}
+.silk-film-actions { flex: none; margin-left: auto; gap: 0; --post-action-gap: 0px; --primary: #c6aeff; }
+.silk-film-author, .silk-film-actions button { height: var(--action-height); }
+.silk-film-actions button { width: 42px; display: grid; place-items: center; }
+.silk-film-actions button:not(.text-primary, .text-favorite) { color: white; }
+.silk-film-actions .text-favorite { color: #d6c5ff; }
+.silk-film-next { justify-content: center; gap: 12px; height: var(--next-height); color: #e0e2e9; font-size: 13px; line-height: 20px; }
+.silk-film-next:not(:empty)::before, .silk-film-next:not(:empty)::after { content: ""; width: 33px; height: 1px; background: #ffffff54; }
+.silk-film-next button { height: 100%; }
+.silk-film-nav { position: absolute; left: calc(100% + 12px); top: calc((100% + var(--film-header)) / 2); transform: translateY(-50%); display: grid; gap: 12px; }
+.silk-film-nav button:disabled { opacity: .25; }
+.silk-film-text { position: absolute; inset: var(--film-header) 0 0; height: auto; border-radius: 16px; background: var(--card); color: var(--foreground); padding: 22px; }
+.silk-film-text h2 { font-weight: 650; }
+.silk-film-text p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; }
+.silk-film-text a { color: var(--primary); }
+@media (max-width: 980px) { .silk-film-nav { display: none; } }
+@media (max-height: 535px) {
+  .silk-film-page { --action-height: 34px; }
+  .silk-film-info {
+    --title-line: 1.3em; --next-height: 28px;
+    margin-top: 5px; font-size: 14px;
+  }
+}
+@media (max-height: 535px) and (orientation: landscape) {
+  .silk-cinema { --film-header: max(0px, 5px - env(safe-area-inset-top, 0px)); }
+  .silk-film-stage, .silk-film-text { width: calc(100% - 110px); margin-inline: auto; }
+}
+
+/* Keep the safe area in viewport coordinates. Only the inner frame turns,
+   so the iframe, navigation and scroll snap pages stay in the same tree. */
+.silk-cinema[data-layout=landscape] {
+  container-type: size; --film-header: 52px; --film-bottom: 0px; bottom: env(safe-area-inset-bottom, 0px);
+}
+[data-layout=landscape] .silk-film-tools {
+  position: absolute; left: 5px; top: 5px; flex-direction: column; align-items: flex-start;
+  --loop-left: 0px;
+}
+[data-layout=landscape] .silk-dismiss { position: absolute; right: 5px; top: 5px; }
+[data-layout=landscape] .silk-film-text { width: 100%; }
+[data-layout=landscape] .silk-film-scroll { container-type: size; }
+.silk-film-page[data-landscape=true] {
+  display: grid; align-items: center; justify-items: center;
+  grid-template-columns: clamp(144px, 100% - 52px - 100cqh * 16 / 9, 220px) minmax(0, 1fr) 52px;
+  grid-template-rows: 96px minmax(0, 1fr) auto auto auto;
+  grid-template-areas:
+    ".      film ."
+    "title  film actions"
+    "author film actions"
+    "source film actions"
+    "notice notice notice";
+}
+[data-landscape=true] .silk-film-stage {
+  grid-area: film; --ratio: calc(16 / 9); width: 100%; height: 100%; aspect-ratio: auto; margin: 0;
+}
+[data-landscape=true] .silk-film-standby { object-fit: contain; }
+[data-landscape=true] :is(.silk-film-info, .silk-film-meta) { display: contents; }
+.silk-film-page[data-landscape=true] .silk-film-title {
+  grid-area: title; width: calc(100% - 20px); height: 100%; max-height: none; align-items: center;
+  font-size: 16px; text-align: center; line-height: 1.35;
+}
+[data-landscape=true] .silk-film-lines { -webkit-line-clamp: 5; }
+[data-landscape=true] .silk-film-author {
+  grid-area: author; max-width: calc(100% - 10px); height: 44px; justify-content: center;
+}
+.silk-film-avatar {
+  position: relative; display: grid; place-items: center; overflow: hidden; flex: none;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--avatar); color: var(--avatar-foreground); font-size: 12px;
+}
+.silk-film-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+[data-landscape=true] .silk-film-platform {
+  grid-area: source; max-width: 100%; padding: 2px 4px 22px; font-size: 12px; text-align: center;
+}
+[data-landscape=true] .silk-film-platform .truncate { white-space: normal; text-wrap: balance; }
+[data-landscape=true] .silk-film-duration { display: inline; }
+[data-landscape=true] .silk-film-actions {
+  grid-area: actions; margin: 0; flex-direction: column; justify-content: center;
+}
+[data-landscape=true] .silk-film-actions button { width: 44px; height: 44px; }
+[data-landscape=true] .favorite-later-slot { inset-inline-start: 0; top: 100%; }
+[data-landscape=true] [data-post-share] [role=alert] { left: 0; right: auto; }
+@media (orientation: landscape) {
+  [data-landscape=true] [data-post-share] [role=alert] { left: auto; right: 0; }
+}
+[data-landscape=true] .silk-film-next { grid-area: notice; min-width: 0; max-width: 100%; height: 30px; }
+[data-landscape=true] .silk-film-error { padding: 12px; gap: 8px; }
+@media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 600px) {
+  [data-layout=landscape] .silk-film-tools { flex-direction: row; --loop-left: -33px; }
+  [data-layout=landscape] .silk-film-frame {
+    --film-turned: 1;
+    inset: 50% auto auto 50%; width: 100cqh; height: 100cqw;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+  [data-layout=landscape] .silk-film-page[data-landscape=true] {
+    grid-template-columns: 74px minmax(0, 1fr) 4px;
+    grid-template-rows: 50px minmax(0, 1fr) auto;
+    grid-template-areas: "title title title" "meta film ." "notice notice notice";
+    padding-bottom: 4px;
+  }
+  .silk-film-page[data-landscape=true] .silk-film-title {
+    width: calc(100% - 350px); margin-left: 228px; font-size: 15px; height: 44px;
+  }
+  [data-landscape=true] .silk-film-lines { -webkit-line-clamp: 2; }
+  [data-landscape=true] .silk-film-tags { display: block; }
+  [data-landscape=true] .silk-film-meta {
+    /* Equal outer tracks keep the label on the film centreline even with extra actions. */
+    display: grid; grid-area: meta; container-type: size; grid-template-areas: "author" "source" "actions";
+    grid-template-rows: 1fr auto 1fr; grid-template-columns: minmax(0, 1fr); justify-items: center;
+    width: 100%; height: 100%; gap: 0; margin: 0;
+  }
+  [data-landscape=true] .silk-film-author {
+    flex-direction: column; height: auto; gap: 5px; font-size: 12px;
+  }
+  [data-landscape=true] .silk-film-author .truncate { max-width: 100%; }
+  [data-landscape=true] .silk-film-author svg, [data-landscape=true] .silk-film-duration span { display: none; }
+  [data-landscape=true] .silk-film-meta .silk-film-avatar { width: 36px; height: 36px; }
+  [data-landscape=true] .silk-film-meta .silk-film-platform {
+    /* Balance the optional logo above the text with the same space below it. */
+    display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center;
+    gap: 3px; padding: 0; text-align: center; line-height: 1.25;
+  }
+  [data-landscape=true] .silk-film-platform .truncate { grid-row: 2; }
+  [data-landscape=true] .silk-film-meta .silk-film-platform:has(.silk-film-badge) {
+    display: flex; gap: 3px;
+  }
+  [data-landscape=true] .silk-film-auto { height: 26px; }
+  [data-landscape=true] .silk-film-duration { display: block; }
+  [data-landscape=true] .silk-film-actions { border-top: 1px solid #fff3; padding-top: 4px; }
+  [data-landscape=true] .silk-film-meta .silk-film-actions button {
+    /* Three actions fit in half the rail after a 21px X label and a 5px divider. */
+    height: clamp(34px, (100cqh - 21px - 2 * 5px) / 6, 44px);
+  }
+}
+@container (height < 310px) {
+  [data-landscape=true] .silk-film-platform { padding-bottom: 6px; }
+  [data-landscape=true] .silk-film-avatar { width: 30px; height: 30px; }
+}
+@container (height < 270px) {
+  [data-landscape=true] .silk-film-actions button { height: 36px; }
+  [data-landscape=true] .silk-film-avatar { width: 24px; height: 24px; }
+}

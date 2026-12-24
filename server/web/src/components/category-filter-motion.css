@@ -1,0 +1,60 @@
+/* Mirror the handle and reveal animation at the selected edge. */
+.category-filter-shell { pointer-events: none; --closed-x: calc(-100% - 12px); --item-x: -8px; --handle-x: -8px; }
+.category-filter-shell[data-side='right'] { --closed-x: calc(100% + 12px); --item-x: 8px; --handle-x: 8px; }
+.category-filter-reveal { transform: translate3d(var(--closed-x), 0, 0); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 230ms cubic-bezier(.45, 0, .72, .35), opacity 150ms ease-in, visibility 0s linear 230ms; }
+.category-filter-shell[data-open='true'] .category-filter-reveal { transform: translate3d(0, 0, 0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform 380ms cubic-bezier(.2, 1.16, .32, 1), opacity 190ms ease-out, visibility 0s; }
+.category-filter-handle { position: absolute; top: 0; left: 0; pointer-events: auto; opacity: 1; transform: translate3d(0,0,0); visibility: visible; transition: transform 190ms cubic-bezier(.22,1,.36,1) 75ms, opacity 150ms ease-out 65ms, visibility 0s; }
+.category-filter-shell[data-side='right'] .category-filter-handle { left: auto; right: 0; }
+.category-filter-handle[aria-hidden='true'] { pointer-events: none; opacity: 0; visibility: hidden; transform: translate3d(var(--handle-x),0,0); transition: transform 110ms ease-out, opacity 80ms ease-out, visibility 0s linear 110ms; }
+.category-filter-handle[data-pinned] { transition: transform 230ms cubic-bezier(.45, 0, .72, .35); }
+.category-filter-handle[data-pinned][aria-expanded='true'] { transition: transform 380ms cubic-bezier(.2, 1.16, .32, 1); }
+.category-filter-shell [data-motion-item] { opacity: 0; transform: translate3d(var(--item-x),0,0); transition: transform 120ms ease-in, opacity 100ms ease-in, background-color 150ms, color 150ms; }
+.category-filter-shell[data-open='true'] [data-motion-item] { opacity: 1; transform: translate3d(0,0,0); transition: transform 220ms cubic-bezier(.22,1,.36,1), opacity 180ms ease-out, background-color 150ms, color 150ms; }
+.category-filter-shell[data-dragging='true'] :is(.category-filter-panel, .category-filter-handle[data-pinned]) { transition: none !important; }
+/* Count the single outer border in the 4px inset on each side. */
+.category-filter-content { padding-inline: 4px; }
+.category-filter-shell[data-side='right'] .category-filter-content { padding-left: 3px; }
+.category-filter-shell[data-side='left'] .category-filter-content { padding-right: 3px; }
+.category-filter-panel {
+  width: max-content;
+  max-width: min(127px, 100vw - 1rem);
+  --pin-width: 22px;
+  --dot-gap: 9px;
+  --row-end: 13px;
+}
+.category-filter-panel[data-percentages] {
+  --pin-width: 26px;
+  --dot-gap: 5px;
+  --row-end: 4px;
+}
+.category-filter-panel [role='radio'] {
+  padding-inline: 4px var(--row-end);
+}
+.category-filter-panel [role='radio'] > :first-child { margin-right: var(--dot-gap); }
+.category-filter-panel:not([data-percentages]) [role='radio']:first-child {
+  --dot-gap: 3px;
+  --row-end: 2px;
+}
+/* Let 全部 set the minimum intrinsic width even when it is the only row.
+   Allow for the pin target and the single side border. */
+.category-filter-panel [role='radio']:first-child {
+  margin-right: calc(var(--pin-width) - var(--row-end) - 3px);
+}
+.category-filter-pin { width: var(--pin-width); }
+/* Offset the icon by the right border without shrinking its hit area. */
+.category-filter-shell[data-side='left'] .category-filter-pin { padding-left: 2px; }
+/* Reserve the selected text width without adding a visible row. */
+.category-filter-panel [data-measure]::after {
+  content: attr(data-measure);
+  display: block;
+  visibility: hidden;
+  height: 0;
+  font-weight: 600;
+}
+@media (width < 48rem) {
+  .category-filter-shell[data-open='false'] ~ [data-reader-list-surface] { touch-action: pan-y pinch-zoom; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .category-filter-reveal, .category-filter-handle, .category-filter-shell [data-motion-item], .category-filter-panel { transition: none !important; }
+  .category-filter-shell [data-motion-item] { transform: none; }
+}

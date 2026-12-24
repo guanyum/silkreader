@@ -1,0 +1,69 @@
+.favorite-clock-selected circle { fill: currentColor; }
+.favorite-clock-selected path { stroke: white; fill: none; }
+/* The Later action uses the next action's slot while the chooser is open. */
+.post-card-actions {
+  --post-action-gap: .25rem;
+  display: flex;
+  flex: none;
+  align-items: center;
+  column-gap: var(--post-action-gap);
+}
+.post-list-actions {
+  --post-action-slot: 32px;
+  --post-action-gap: calc(36px - var(--post-action-slot));
+}
+/* Keep the 36px pitch even in the narrower column of a deeply indented reply. */
+@media (width < 350px) {
+  .post-list-actions { --post-action-slot: 26px; }
+}
+.post-list-actions > :is(button:not([data-aggregate-root-fetch]), a),
+.post-list-actions :is([data-favorite-trigger], [data-favorite-later], [data-post-share] > button) {
+  inline-size: var(--post-action-slot);
+  padding-inline: 0;
+  justify-content: center;
+}
+.favorite-inline {
+  position: relative;
+  z-index: 10;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.favorite-later-slot {
+  position: absolute;
+  inset-inline-start: calc(100% + var(--post-action-gap));
+  visibility: hidden;
+}
+.favorite-inline[data-open=true] { z-index: 11; }
+.favorite-inline[data-open=true] .favorite-later-slot { visibility: visible; }
+.favorite-inline[data-open=true] [data-favorite-later],
+.favorite-inline[data-open=true] + [data-post-share] > button { overflow: hidden; }
+.favorite-inline[data-open=true] + [data-post-share] { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .favorite-inline[data-open=true] [data-favorite-later] > svg {
+    animation: favorite-later-enter 220ms ease-in-out both;
+  }
+  .favorite-inline[data-open=true] + [data-post-share] [data-post-share-glyph] {
+    /* Only the decoration exits. The share button is unavailable while Later owns the slot. */
+    visibility: visible;
+    pointer-events: none;
+    animation: favorite-share-exit 220ms ease-in-out both;
+  }
+}
+@keyframes favorite-later-enter {
+  from { transform: translateX(-12px); opacity: 0; }
+  50% { opacity: .54; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes favorite-share-exit {
+  from { transform: none; opacity: 1; }
+  50% { opacity: .44; }
+  to { transform: translateX(12px); opacity: 0; }
+}
+.favorite-inline button { display: inline-grid; place-items: center; vertical-align: middle; }
+.favorite-inline svg { width: 16px; height: 16px; }
+.favorite-filter button:focus-visible { outline: 2px solid var(--favorite); outline-offset: 1px; }
+.favorite-filter { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.favorite-filter [role=group] { display: flex; gap: 6px; }
+.favorite-filter button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 50%; background: var(--card); color: var(--muted-foreground); }
+.favorite-filter button[aria-pressed=true] { color: var(--favorite); border: 2px solid currentColor; background: color-mix(in srgb, var(--favorite) 10%, var(--card)); }
