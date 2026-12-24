@@ -710,23 +710,38 @@ export function createYouTubeSources(options: YoutubeOptions) {
       .run(stamp, video.titleVersion, Number(titleChanged), video.titleVersion, postId);
   }
 
-  function storeVideo(video: Video, source: Pick<Source,'id'|'category'>, runId: number, stamp: string, manual: boolean): boolean {
-    const prior = db.prepare('SELECT post_id FROM youtube_videos WHERE video_id=?').get(video.id) as
-      | { post_id: number }
+  // A history page may come from a channel the reader has never subscribed to.
+  // Keep its original owner until a real channel source picks up the same video.
+  function includeInTimeline(postId: number, source?: Pick<Source, 'id' | 'category'>) {
+    if (!source) {
+      db.prepare('UPDATE posts SET context_only=0 WHERE id=? AND context_only=1').run(postId);
+      return;
+    }
+    const context = "(SELECT id FROM crawl_sources WHERE source_key='system-context-posts')";
+    db.prepare(
+      `UPDATE posts SET context_only=0,
+        first_source_id=CASE WHEN first_source_id=${context} THEN ? ELSE first_source_id END,
+        category=CASE WHEN category='待分类' AND (context_only=1 OR first_source_id=${context}) THEN ? ELSE category END,
+        source_ids_json=CASE WHEN EXISTS(SELECT 1 FROM json_each(source_ids_json) WHERE value=?) THEN source_ids_json
+          ELSE json_insert(source_ids_json,'$[#]',?) END WHERE id=?`,
+    ).run(source.id, source.category || '待分类', source.id, source.id, postId);
+  }
+
+  function storeChannelVideo(video: Video, source: Source, runId: number, stamp: string): boolean {
+    const prior = db.prepare('SELECT post_id,channel_id FROM youtube_videos WHERE video_id=?').get(video.id) as
+      | { post_id: number; channel_id: string | null }
       | undefined;
     if (prior) {
+      if (prior.channel_id && prior.channel_id !== video.channelId) return false;
       applyMetadata(video, stamp, prior.post_id);
-      if (!manual)
-        db.prepare(
-          `UPDATE posts SET context_only=0,
-          first_source_id=CASE WHEN first_source_id=(SELECT id FROM crawl_sources WHERE source_key='system-context-posts') THEN ? ELSE first_source_id END,
-          category=CASE WHEN context_only=1 AND category='待分类' THEN ? ELSE category END,
-          source_ids_json=CASE
-        WHEN EXISTS(SELECT 1 FROM json_each(source_ids_json) WHERE value=?) THEN source_ids_json
-        ELSE json_insert(source_ids_json,'$[#]',?) END WHERE id=?`,
-        ).run(source.id,source.category||'待分类',source.id, source.id, prior.post_id);
+      includeInTimeline(prior.post_id, source);
       return false;
     }
+    return insertVideo(video, source, runId, stamp, 'timeline');
+  }
+
+  function insertVideo(video: Video, source: Pick<Source, 'id' | 'category'>, runId: number, stamp: string,
+    visibility: 'timeline' | 'search'): boolean {
     const row = db
       .prepare(
         `INSERT INTO posts(platform,media_type,x_post_id,first_seen_run_id,first_source_id,source_ids_json,author_name,body_rich_json,raw_capture_json,
@@ -747,7 +762,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         source.category || '待分类',
         video.localizedTitle ?? null,
         video.localizedTitle ? 'success' : 'skipped',
-        Number(manual),
+        Number(visibility === 'search'),
         stamp,
         stamp,
       );
@@ -977,7 +992,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
       if (videos?.some((video) => video?.channelId !== channelId || video.publishedAt > stamp)) return null;
       const unique = new Map(error ? [] : (videos as Video[]).map((video) => [video.id, video]));
       let inserted = 0;
-      if (!error) for (const video of unique.values()) if (storeVideo(video, source, runId, stamp, true)) inserted++;
+      if (!error) for (const video of unique.values()) if (storeChannelVideo(video, source, runId, stamp)) inserted++;
       if (!error) updateAvatar(source.id, input.avatarUrl, stamp);
       finishChannelRefresh(source.id, runId, stamp, error ? 0 : unique.size, inserted, error);
       return { accepted: true };
@@ -1085,7 +1100,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         for (const video of unique.values()) {
           if (video.publishedAt <= source.enabledAt || video.publishedAt > stamp) continue;
           observed++;
-          if (storeVideo(video, source, runId, stamp, false)) inserted++;
+          if (storeChannelVideo(video, source, runId, stamp)) inserted++;
         }
         db.prepare('UPDATE crawl_sources SET name=?,updated_at=? WHERE id=?').run(validChannel.title, stamp, id);
         updateAvatar(id, channel?.avatarUrl, startedAt);
@@ -1181,20 +1196,25 @@ export function createYouTubeSources(options: YoutubeOptions) {
         }
         return claimChannelRefresh(input.handles === true)
       }
-      if (input.action==='submitReaderJob')return immediate(()=>submitReaderJob(db,instanceId,input,validVideo,failureMessages,(video,runId)=>{
-        const prior = db.prepare(`SELECT v.post_id, p.body_rich_json AS body,
-            (${ownsVideo} AND v.channel_id=?) AS sameSource
+      if (input.action==='submitReaderJob')return immediate(()=>submitReaderJob(db,instanceId,input,validVideo,failureMessages,(video,runId,kind)=>{
+        const prior = db.prepare(`SELECT v.post_id, p.body_rich_json AS body, p.context_only, cs.source_key,
+            (${ownsVideo} AND COALESCE(v.channel_id,y.channel_id,y.identifier)=?) AS sameSource
           FROM youtube_videos v JOIN posts p ON p.id=v.post_id JOIN crawl_sources cs ON cs.id=p.first_source_id
+          LEFT JOIN youtube_subscriptions y ON y.source_id=p.first_source_id
           WHERE v.video_id=?`).get(video.channelId, video.id);
         if (prior) {
           // Keep the original post, but honor a changed playback restriction from its collector.
           if (prior.sameSource && video.preview?.madeForKids !== undefined)
             patchPlaybackFlags(Number(prior.post_id), String(prior.body), video.preview, now().toISOString(), false);
+          if (kind === 'history' && prior.sameSource && (prior.context_only || prior.source_key === 'system-context-posts'))
+            includeInTimeline(Number(prior.post_id), channelSource(video.channelId));
           return false;
         }
-        const source=channelSource(video.channelId)
-        const context=Number(db.prepare("SELECT id FROM crawl_sources WHERE source_key='system-context-posts'").get()!.id)
-        return storeVideo(video,source??{id:context,category:''},runId,now().toISOString(),true)
+        const source = channelSource(video.channelId) ?? {
+          id: Number(db.prepare("SELECT id FROM crawl_sources WHERE source_key='system-context-posts'").get()!.id),
+          category: '',
+        };
+        return insertVideo(video, source, runId, now().toISOString(), kind === 'history' ? 'timeline' : 'search');
       }))
       if (input.action === 'submitChannelRefresh') return submitChannelRefresh(input);
       return null;

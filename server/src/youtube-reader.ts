@@ -144,7 +144,7 @@ export function submitReaderJob<T extends { id: string; channelId: string; publi
   input: Record<string, unknown>,
   parse: (v: unknown) => T | null,
   errors: Record<string, string>,
-  store: (v: T, runId: number) => boolean,
+  store: (v: T, runId: number, kind: 'history' | 'search') => boolean,
 ) {
   const runId = Number(input.runId)
   if (!Number.isSafeInteger(runId) || typeof input.lease !== 'string') return null
@@ -183,7 +183,7 @@ export function submitReaderJob<T extends { id: string; channelId: string; publi
   let added = 0
   for (const v of videos) {
     if (!v || seen.has(v.id)) continue
-    if (store(v, runId)) added++
+    if (store(v, runId, channel ? 'history' : 'search')) added++
     if (row.query)
       db.prepare(
         `INSERT INTO x_search_members(run_id,post_id,position)

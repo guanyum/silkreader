@@ -296,6 +296,40 @@ test(
     assert.equal((await send(pPath)).sources[0].account, true)
     assert.equal((await send(yPath)).sources[0].category, category)
     assert.equal((await send(pPath)).sources[0].category, category)
+    const youtube = body => machine('youtube', yt.token, body)
+    const claimVideo = async () => (await youtube({ action: 'claimChannelRefresh', readerV1: true })).job
+    const videoTimeline = async () => (await send('/timeline-entries?channel=youtube&dateRange=all')).entries.map(e => e.post)
+    const clip = { id: 'abcdefgh123', channelId: channel, channelName: 'Demo', title: 'First clip', publishedAt: '2024-02-02T00:00:00Z' }
+    await send('/youtube-sources/channel/' + channel + '/refresh?collectorInstanceId=' + yt.id, {})
+    const refresh = await claimVideo()
+    await youtube({ action: 'submitChannelRefresh', runId: refresh.runId, lease: refresh.lease, videos: [clip] })
+    const [latest] = await videoTimeline()
+    assert.equal(latest.xPostId, 'yt:' + clip.id)
+    await send('/reader-search/channel/history', { collectorInstanceId: yt.id, channelId: channel, beforeId: latest.id })
+    const previous = await claimVideo()
+    const olderClip = { ...clip, id: 'abcdefgh124', title: 'Older clip', publishedAt: '2023-01-01T00:00:00Z' }
+    await youtube({ action: 'submitReaderJob', runId: previous.runId, lease: previous.lease, videos: [olderClip] })
+    assert.deepEqual((await videoTimeline()).map(post => post.xPostId), [latest.xPostId, 'yt:' + olderClip.id])
+    assert.deepEqual((await youtube({ action: 'plan' })).sources, y.sources)
+
+    const podcast = body => machine('xiaoyuzhou', xyz.token, body)
+    const channelPath = '/podcast-sources/channel/' + pid
+    await send(channelPath + '/refresh', {})
+    const [source] = (await podcast({ action: 'plan', manualOnly: true })).sources
+    const episode = { pid, eid: 'c'.repeat(24), title: 'Weekly', podcastName: 'Weekly', description: '',
+      publishedAt: '2024-02-02T00:00:00.000Z', duration: 60, playback: 'unavailable', audioUrl: null, coverUrl: null }
+    await podcast({ action: 'episodes', pid, revision: source.revision, refreshId: source.refreshId, items: [episode] })
+    const podcastTimeline = async () => (await send('/timeline-entries?channel=xyz&dateRange=all')).entries.map(e => e.post)
+    const [recent] = await podcastTimeline()
+    assert.equal(recent.xPostId, 'xyz:' + episode.eid)
+    await podcast({ action: 'loginPlan', historyV1: true })
+    const job = await send(channelPath + '/history?collectorInstanceId=' + xyz.id, { beforeId: Number(recent.id) })
+    const { history } = await podcast({ action: 'loginPlan', historyV1: true })
+    assert.equal(history.id, job.id)
+    const earlier = { ...episode, eid: 'd'.repeat(24), publishedAt: '2024-02-01T00:00:00.000Z' }
+    await podcast({ action: 'episodeHistory', pid, revision: history.revision, historyId: job.id, items: [earlier], hasMore: false })
+    assert.deepEqual((await podcastTimeline()).map(post => post.xPostId), [recent.xPostId, 'xyz:' + earlier.eid])
+    assert.equal((await podcast({ action: 'plan' })).sources[0].watermark, source.watermark)
     assert.ok((await send(root)).instances.every(i => instanceList.supportedKinds.includes(i.kind)))
   },
 )

@@ -436,25 +436,28 @@ export function ExternalLinkSheet({ article, onClose, preferSaved=false, fullscr
     const root = rootRef.current;
     if (!open || !root) return;
     const viewport = window.visualViewport;
-    const updateViewport = () => {
+    let lastHeight = viewport?.height || window.innerHeight;
+    let settleTimer: number;
+    const updateViewport = (visualResize = false) => {
       // Keep the reading surface stable while the user pinches or pans a zoomed page.
       if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
       const height = viewport?.height || window.innerHeight;
       if (height <= 0) return;
-      const top = Math.max(0, viewport?.offsetTop ?? 0);
-      // When both JS heights agree they may still lag behind the iOS toolbar.
-      // Leave the fixed container anchored to all four edges in that case.
-      root.style.top = `${top}px`;
-      root.style.height = !top && Math.round(height) === window.innerHeight ? '' : `${height}px`;
+      // Safari scroll rounding can report a fraction of a pixel at rest.
+      const top = Math.round(Math.max(0, viewport?.offsetTop ?? 0));
+      // An isolated visual resize can lead the toolbar retracting. Never pin the
+      // sheet to a stale height at open, on shrink, or after the animation.
+      const leading = visualResize && Math.round(height) > Math.round(lastHeight) && Math.round(height) > window.innerHeight;
+      lastHeight = height;
+      root.style.top = top ? `${top}px` : '';
+      root.style.height = top > 0 || leading ? `${height}px` : '';
     };
-    let settleTimer: number;
-    const syncViewport = () => {
-      updateViewport();
-      // Toolbar animations can end without one last viewport event.
+    const syncViewport = (event?: Event) => {
+      updateViewport(event?.type === 'resize' && event.target === viewport);
       window.clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(updateViewport, 350);
+      if (root.style.height) settleTimer = window.setTimeout(updateViewport, 350);
     };
-    updateViewport();
+    syncViewport();
     viewport?.addEventListener('resize', syncViewport);
     viewport?.addEventListener('scroll', syncViewport);
     window.addEventListener('resize', syncViewport);

@@ -203,13 +203,14 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
       const keyboardOpen = focused && restingHeight - height > 100;
       setKeyboardOpen(keyboardOpen);
       const offsetTop = viewport?.offsetTop ?? 0;
-      const layout = aiSheetLayout(window.innerHeight, height, offsetTop);
-      // The fixed viewport can change before iOS updates its JS measurements.
-      // Let inset: 0 follow it unless we need to account for a smaller or shifted view.
-      const useFixedBounds = !keyboardOpen && !offsetTop && Math.round(height) === window.innerHeight;
-      root.style.height = useFixedBounds ? '' : `${layout.rootHeight}px`;
-      root.style.setProperty('--ai-sheet-height', useFixedBounds ? '92%' : `${layout.sheetHeight}px`);
-      root.style.setProperty('--ai-viewport-inset', `${layout.bottomInset}px`);
+      // Without a keyboard or pan, stale visualViewport readings must not
+      // leave a gap or push the composer under the returning browser toolbar.
+      const layout = keyboardOpen || Math.round(offsetTop) > 0
+        ? aiSheetLayout(window.innerHeight, height, offsetTop)
+        : null;
+      root.style.height = layout ? `${layout.rootHeight}px` : '';
+      root.style.setProperty('--ai-sheet-height', layout ? `${layout.sheetHeight}px` : '92%');
+      root.style.setProperty('--ai-viewport-inset', layout ? `${layout.bottomInset}px` : '0px');
     };
     // Keyboard dismissal can finish after the last visualViewport event.
     let settleTimer: number;

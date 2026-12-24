@@ -320,7 +320,6 @@ export function createPodcastSources(options: Options) {
     return c.json(status(find(s.id)!));
   });
   function store(s: Show, ep: PodcastEpisode, runId: number, mode: 'scheduled' | 'refresh' | 'history', stamp: string, initialCategory: string) {
-    const manual = mode !== 'scheduled';
     const key = podcastPrefix + ep.eid;
     const notes = parsePodcastNotes(ep.notesHtml);
     const body = JSON.stringify({
@@ -340,7 +339,7 @@ export function createPodcastSources(options: Options) {
       .prepare(
         `INSERT INTO posts(platform,media_type,x_post_id,first_seen_run_id,first_source_id,source_ids_json,author_name,author_handle,author_avatar_url,body_rich_json,raw_capture_json,
       source_url,published_at,collected_at,category,quality_score,score_pending,score_policy_version,status,extractor_version,filter_version,media_download_status,source_language,context_only,created_at,updated_at)
-      VALUES('xyz',${mediaTypes.audio},?,?,?,?,?,?,?,?,'{}',?,?,?,?,?,1,1,'accepted','xiaoyuzhou-v1','podcast-v1','none',?,?,?,?)
+      VALUES('xyz',${mediaTypes.audio},?,?,?,?,?,?,?,?,'{}',?,?,?,?,?,1,1,'accepted','xiaoyuzhou-v1','podcast-v1','none',?,0,?,?)
       ON CONFLICT(x_post_id) DO NOTHING`,
       )
       .run(
@@ -358,7 +357,6 @@ export function createPodcastSources(options: Options) {
         initialCategory,
         podcastMinimumScore,
         lang,
-        Number(manual),
         stamp,
         stamp,
       );
@@ -367,15 +365,20 @@ export function createPodcastSources(options: Options) {
       db.prepare(
         'INSERT INTO podcast_episodes(post_id,source_id,eid,fixed_category,title,published_at) VALUES(?,?,?,0,?,?)',
       ).run(row.lastInsertRowid, s.id, ep.eid, ep.title, ep.publishedAt);
-    } else if (mode !== 'history') {
+    } else if (mode === 'history') {
+      // A stale page may contain an episode imported by an older, show-only build.
+      // Keep the existing metadata and reading state even if the page is replayed.
+      db.prepare('UPDATE posts SET context_only=0 WHERE x_post_id=? AND first_source_id=? AND context_only=1')
+        .run(key, s.id);
+    } else {
       const updated = db.prepare(
         `UPDATE posts SET body_rich_json=json_set(body_rich_json,'$.podcast',
         json_patch(COALESCE(json_extract(body_rich_json,'$.podcast'),'{}'),json_remove(json_extract(?,'$.podcast'),'$.notes'))),
-        context_only=CASE WHEN ? THEN context_only ELSE 0 END WHERE x_post_id=? AND first_source_id=? RETURNING id`,
-      ).get(body, Number(manual), key, s.id) as { id: number } | undefined;
+        context_only=0 WHERE x_post_id=? AND first_source_id=? RETURNING id`,
+      ).get(body, key, s.id) as { id: number } | undefined;
       if (updated) {
         syncPostContent(db, updated.id);
-        if (manual) db.prepare("UPDATE podcast_episodes SET notes_due_at='' WHERE post_id=?").run(updated.id);
+        if (mode === 'refresh') db.prepare("UPDATE podcast_episodes SET notes_due_at='' WHERE post_id=?").run(updated.id);
       }
     }
     return Number(row.changes);
