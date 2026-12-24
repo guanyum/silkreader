@@ -6,6 +6,8 @@ import {
   type CollectorKind,
   type Placement,
 } from '../../../shared/collector-setup'
+import { Switch } from './ui/switch'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { XPlatformIcon } from './x-platform-icon'
 import { YouTubePlatformIcon } from './youtube-platform-icon'
 import { XiaoyuzhouPlatformIcon } from './xiaoyuzhou-platform-icon'
@@ -646,7 +648,8 @@ function AppAuthorization({
 }
 type SourcePatch = { enabled: boolean } | { category: string } | { remove: true }
 
-function SourceRow({ source: s, categories, busy, save }: {
+function SourceRow({ source: s, categories, busy, save, mode }: {
+  mode?: 'subscription' | 'category'
   source: Source
   categories: string[]
   busy: boolean
@@ -664,6 +667,35 @@ function SourceRow({ source: s, categories, busy, save }: {
       setError('移除失败，' + failure(e))
     }
   }
+  if (mode === 'subscription') return (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 break-words font-medium">{s.name}</span>
+        {s.kind !== 'following' && <button disabled={busy} className="shrink-0 text-destructive disabled:opacity-50"
+          aria-label={'移除' + s.name} onClick={remove}>移除</button>}
+        <span className="whitespace-nowrap text-xs text-muted-foreground">{enabled.value ? '已启用' : '已暂停'}</span>
+        <Switch disabled={busy} checked={enabled.value} aria-label={(enabled.value ? '暂停' : '启用') + s.name}
+          onCheckedChange={(value) => void enabled.change(value)} />
+      </div>
+      {(s.checkedAt || s.gaps > 0) && <small className="text-muted-foreground">
+        {s.checkedAt && '最近检查 ' + date(s.checkedAt)}{s.gaps > 0 && ' · 可能有缺口 ' + s.gaps + ' 次'}
+      </small>}
+      {enabled.retry}
+      {error && <small role="alert">{error}</small>}
+    </div>
+  )
+  if (mode === 'category') return (
+    <div className="ci-block">
+      <label className="ci-line"><span className="min-w-0 break-words">{s.name}</span>
+        <select aria-label={s.name + ' 分类'} disabled={busy} value={category.value}
+          onChange={(e) => void category.change(e.target.value)}>
+          {!categories.includes(s.category) && <option value={s.category}>{s.category || '未分类'}</option>}
+          {categories.map(v => <option key={v}>{v}</option>)}
+        </select>
+      </label>
+      {category.retry}
+    </div>
+  )
   return (
     <div className="ci-block">
       <div className="ci-line">
@@ -704,7 +736,12 @@ function SourceRow({ source: s, categories, busy, save }: {
   )
 }
 
-function Sources({ m, done }: { m: Collector; done: () => void }) {
+export function Sources({ m, done, categoryRevision }: { m: Collector; done: () => void; categoryRevision?: number }) {
+  const [expanded, setExpanded] = useState({ list: false, author: false })
+  const [dialog, setDialog] = useState<'add' | 'categories' | null>(null)
+  const revision = m.subscriptionRevision
+  const bound = m.kind !== 'x-api' || !!m.accountId
+  const request = useRef(0)
   const path = '/' + m.id + '/sources'
   const [list, setList] = useState<Source[]>([])
   const [categories, setCategories] = useState<string[]>([])
@@ -714,19 +751,24 @@ function Sources({ m, done }: { m: Collector; done: () => void }) {
   const [addError, setAddError] = useState('')
   const [busy, setBusy] = useState(false)
   const load = useCallback(async () => {
+    const current = ++request.current
     setReadError('')
     setBusy(true)
     try {
       const r = await api(path)
+      if (current !== request.current) return
       setList(r.sources)
       setCategories(r.categories)
     } catch (e) {
-      setReadError('未能读取订阅，' + failure(e))
+      if (current === request.current) setReadError('未能读取订阅，' + failure(e))
     } finally {
-      setBusy(false)
+      if (current === request.current) setBusy(false)
     }
   }, [path])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (bound) void load()
+    return () => { request.current++ }
+  }, [load, bound, categoryRevision, revision])
   async function change(data: object, id?: number) {
     setBusy(true)
     try {
@@ -744,22 +786,20 @@ function Sources({ m, done }: { m: Collector; done: () => void }) {
       setBusy(false)
     }
   }
-  return (
-    <>
-      <b>订阅来源</b>
-      {readError && (
+  const notice = (
+      readError && (
         <div className="ci-line">
           <small role="alert">{readError}</small>
           <button disabled={busy} onClick={load}>重试读取</button>
         </div>
-      )}
-      {list.map((s) => (
-        <SourceRow key={s.id} source={s} categories={categories} busy={busy} save={(data) => change(data, s.id)} />
-      ))}
+      )
+  )
+  const form = (
       <form
         className="ci-block"
         onReset={() => {
           setKind('list')
+          setDialog(null)
           setAddError('')
         }}
         onSubmit={async (e) => {
@@ -803,6 +843,58 @@ function Sources({ m, done }: { m: Collector; done: () => void }) {
           </button>
         </div>
       </form>
+  )
+  if (m.kind === 'x-api') {
+    const disabled = busy || !m.enabled || !m.accountId
+    const render = (s: Source, mode: 'subscription' | 'category') =>
+      <SourceRow key={s.id} source={s} mode={mode} busy={disabled} categories={categories} save={data => change(data, s.id)} />
+    const group = (type: 'author' | 'list', label: string) => {
+      const items = list.filter(s => s.kind === type)
+      const paused = items.filter(s => !s.enabled).length
+      return <div className="divide-y divide-border">
+        <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left"
+          aria-expanded={expanded[type]} onClick={() => setExpanded(old => ({ ...old, [type]: !old[type] }))}>
+          <b className="flex-1 font-medium">{label}</b>
+          <span className="text-muted-foreground">{items.length} 个{paused > 0 && ' · ' + paused + ' 个已暂停'}</span>
+          {expanded[type] ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4 text-muted-foreground" />}
+        </button>
+        {expanded[type] && (items.length ? items.map(s => render(s, 'subscription')) :
+          <p className="p-4 text-muted-foreground">还没有{label}。</p>)}
+      </div>
+    }
+    return <section aria-label="X API 订阅">
+      <SettingsListHeader icon={XPlatformIcon} title="X API" action="添加订阅"
+        disabled={disabled || !!readError} onAdd={() => setDialog('add')} />
+      {notice}
+      {!m.enabled && <p className="mb-2 text-sm text-muted-foreground">实例已暂停，恢复采集后可编辑订阅。</p>}
+      {!m.accountId ? <p className="text-sm text-muted-foreground">请先在实例管理中绑定 X 账号。</p> :
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border text-sm">
+          {list.filter(s => s.kind === 'following').map(s => render(s, 'subscription'))}
+          {group('list', '手动列表')}
+          {group('author', '作者订阅')}
+          <button className="flex w-full items-center gap-2 px-4 py-3 text-left" disabled={!list.length}
+            onClick={() => setDialog('categories')}>
+            <b className="flex-1 font-medium">来源分类</b><ChevronRight className="size-4 text-muted-foreground" />
+          </button>
+        </div>}
+      {dialog === 'categories' && <Modal settings title="来源分类" close={() => setDialog(null)}>
+        {list.map(s => render(s, 'category'))}
+      </Modal>}
+      {dialog === 'add' && m.enabled && m.accountId && <Modal settings title="添加 X API 订阅"
+        close={() => { if (!busy) { setDialog(null); setAddError(''); setKind('list') } }}>
+        {form}
+      </Modal>}
+    </section>
+  }
+  return (
+    <>
+      <b>订阅来源</b>
+      {notice}
+      {list.map((s) => (
+        <SourceRow key={s.id} source={s} categories={categories} busy={busy} save={(data) => change(data, s.id)} />
+      ))}
+      {form}
+
     </>
   )
 }
@@ -1575,10 +1667,6 @@ export function CollectorSettings({ onSetupRows }: {
                       {!appReady && <small>实例上线后可配置 X 应用。</small>}
                     </>
                   )}
-                  {m.enabled &&
-                    (m.kind === 'x-api' && m.accountId) && (
-                      <Sources key={'sources-' + m.id + '-' + revision} m={m} done={saved} />
-                    )}
                 </>
               )}
               <div className="ci-danger">

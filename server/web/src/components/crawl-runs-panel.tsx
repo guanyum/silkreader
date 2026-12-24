@@ -53,6 +53,8 @@ type RunSummary = {
   finished_at: string | null;
   status: string;
   duration_ms: number | null;
+  retry_at?: number | null;
+  page_error?: string | null;
   sources_planned: number;
   sources_succeeded: number;
   sources_failed: number;
@@ -114,7 +116,16 @@ function StatusBadge({ status, label }: { status: string; label?: string }) {
 
 const aiStatusText = { queued: '等待处理', running: '处理中', success: '处理完成', partial: '部分完成', failed: '处理失败' };
 
+function waiting(run: RunSummary) {
+  return run.status === 'running' && !!run.retry_at && run.retry_at > Date.now();
+}
+
+function durationLabel(run: RunSummary) {
+  return waiting(run) ? formatTime(new Date(run.retry_at!).toISOString()) + ' 重试' : formatDuration(run.duration_ms);
+}
+
 function RunStatuses({ run }: { run: RunSummary }) {
+  if (waiting(run)) return <StatusBadge status="queued" label="等待重试" />;
   if (!run.ai_status) return <StatusBadge status={run.status} />;
   const aiLabel = `AI ${aiStatusText[run.ai_status]}`;
   const pending = (run.ai_status === 'queued' || run.ai_status === 'running') && run.ai_pending_count > 0
@@ -398,7 +409,7 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
                 <TableCell><RunStatuses run={run} />{(run.warnings > 0 || run.errors > 0) && <div className="mt-1 text-xs text-destructive">{run.warnings} 警告 · {run.errors} 错误</div>}</TableCell>
                 <TableCell className="text-right font-mono">{run.unique_new_count}</TableCell>
                 <TableCell className="text-right font-mono">{run.filtered_count}</TableCell>
-                <TableCell className="text-right">{formatDuration(run.duration_ms)}</TableCell>
+                <TableCell className="text-right">{durationLabel(run)}</TableCell>
                 <TableCell><ChevronRight className="size-4 text-muted-foreground" /></TableCell>
               </TableRow>)}
               {history && runs.length === 0 && <TableRow><TableCell colSpan={6} className="h-32 text-center text-muted-foreground">暂无抓取记录</TableCell></TableRow>}
@@ -416,7 +427,7 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
                 <span>新增 {run.unique_new_count}</span>
                 <span>低分 {run.filtered_count}</span>
                 <span>来源 {run.sources_succeeded}/{run.sources_planned}</span>
-                <span>{formatDuration(run.duration_ms)}</span>
+                <span>{durationLabel(run)}</span>
               </div>
             </div><ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </button>)}
@@ -437,7 +448,7 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
             <SheetHeader className="border-b border-border px-6 py-5">
               <SheetTitle>{detail?.summary.trigger_type==='scheduled_podcast'||detail?.summary.trigger_type==='on_demand_podcast'?'小宇宙采集详情':detail?.summary.trigger_type === 'scheduled_youtube' ? 'YouTube 采集详情' : detail?.summary.trigger_type === 'on_demand_youtube_channel' ? 'YouTube 频道补抓详情' : detail?.summary.trigger_type === 'on_demand_search' ? (detail.summary.collector_kind==='youtube-api'?'YouTube 搜索详情':'X 搜索详情') : detail?.summary.trigger_type === 'on_demand_article' ? '文章刷新详情' : detail?.summary.trigger_type === 'on_demand_author' ? '作者刷新详情' : detail?.summary.trigger_type === 'on_demand_context' ? '主动抓取详情' : '定时采集详情'}</SheetTitle>
               <SheetDescription>
-                {detail ? `${formatTime(detail.summary.started_at)} · ${formatDuration(detail.summary.duration_ms)}` : '正在读取本轮数据…'}
+                {detail ? `${formatTime(detail.summary.started_at)} · ${durationLabel(detail.summary)}` : '正在读取本轮数据…'}
                 {detail?.summary.instance_name && (
                   <span className="mt-1 block [overflow-wrap:anywhere]">
                     采集实例　{detail.summary.instance_name}{detail.summary.instance_deleted_at && '（已删除）'}
@@ -451,12 +462,13 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
             {!detail && !detailError && <div className="px-6 py-12 text-center text-sm text-muted-foreground">正在读取…</div>}
         {detail && detail.summary.run_id === selectedId && <section className="space-y-4 p-6">
           {detail.summary.search_job_id&&<div><strong className="break-all">{detail.summary.collector_kind==='youtube-api'?'YouTube':'X'} 搜索 · {detail.summary.search_query}</strong><div>命中 {detail.summary.observed_count} · 新增 {detail.summary.unique_new_count} · 已有 {detail.summary.duplicate_count}</div><Button className="ml-2" variant="outline" onClick={()=>onOpenSearch(detail.summary.search_job_id!,detail.summary.search_query??'')}>查看本次帖子</Button></div>}
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><h2 className="font-semibold">本轮详情</h2><RunKindBadge trigger={detail.summary.trigger_type} kind={detail.summary.collector_kind} /></div><p className="mt-1 text-sm text-muted-foreground">{formatTime(detail.summary.started_at)} · {formatDuration(detail.summary.duration_ms)}</p></div><RunStatuses run={detail.summary} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><h2 className="font-semibold">本轮详情</h2><RunKindBadge trigger={detail.summary.trigger_type} kind={detail.summary.collector_kind} /></div><p className="mt-1 text-sm text-muted-foreground">{formatTime(detail.summary.started_at)} · {durationLabel(detail.summary)}</p></div><RunStatuses run={detail.summary} /></div>
+          {detail.summary.page_error && <p className="break-words text-sm text-muted-foreground">{detail.summary.page_error}</p>}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[[detail.summary.observed_count, '观察'], [detail.summary.unique_new_count, '新增'], [detail.summary.visible_count, '6 分及以上'], [detail.summary.filtered_count, '低分']].map(([value, label]) => <div key={label} className="rounded-xl bg-muted px-3 py-3"><div className="font-mono text-lg font-semibold">{value}</div><div className="text-xs text-muted-foreground">{label}</div></div>)}
           </div>
 
-          <div><h3 className="mb-2 text-sm font-medium">来源</h3><div className="space-y-2">{detail.sources.map((source) => <div key={source.name} className="grid grid-cols-[1fr_auto] gap-3 rounded-xl border border-border px-4 py-3 text-sm"><div><div className="font-medium">{source.name}</div><div className="mt-1 text-xs text-muted-foreground">{source.screensProcessed} 屏 · 观察 {source.observedCount} · 重复 {source.duplicateCount}</div></div><div className="text-right"><StatusBadge status={source.status} /><div className="mt-1 text-xs text-muted-foreground">新增 {source.uniqueNewCount}</div></div></div>)}</div></div>
+          <div><h3 className="mb-2 text-sm font-medium">来源</h3><div className="space-y-2">{detail.sources.map((source) => <div key={source.name} className="grid grid-cols-[1fr_auto] gap-3 rounded-xl border border-border px-4 py-3 text-sm"><div><div className="font-medium">{source.name}</div><div className="mt-1 text-xs text-muted-foreground">{source.screensProcessed} 屏 · 观察 {source.observedCount} · 重复 {source.duplicateCount}</div></div><div className="text-right">{waiting(detail.summary) ? <StatusBadge status="queued" label="等待重试" /> : <StatusBadge status={source.status} />}<div className="mt-1 text-xs text-muted-foreground">新增 {source.uniqueNewCount}</div></div></div>)}</div></div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-border p-4"><div className="flex items-center gap-2 text-sm font-medium"><Bot className="size-4 text-primary" />模型调用</div><div className="mt-3 text-2xl font-semibold">{detail.calls.length} 次</div><p className="mt-1 text-xs text-muted-foreground">{detail.calls.length ? `${detail.calls.reduce((sum, call) => sum + call.postCount, 0)} 条文本 · ${detail.summary.codex_cli_retries} 次重试` : detail.summary.ai_status === 'queued' || detail.summary.ai_status === 'running' ? '等待本轮模型调用' : '尚无调用记录'}</p>

@@ -152,7 +152,11 @@ export function readStoredModeFilterState(
 
 export function listFiltersFor(state: ModeFilterState, category: string): ListFilterSnapshot {
   const key = parseCategory(category);
-  return { ...cloneListFilters(state.lists[key] ?? defaultFiltersForQuality(state.defaultQualityMin ?? retentionScore)), ...state.qualityDate };
+  // The last active category holds this mode's unread choice, including in
+  // legacy snapshots with contradictory choices for different categories.
+  const defaults = defaultFiltersForQuality(state.defaultQualityMin ?? retentionScore);
+  const onlyUnread = state.lists[state.category]?.onlyUnread ?? defaults.onlyUnread;
+  return { ...cloneListFilters(state.lists[key] ?? defaults), ...state.qualityDate, onlyUnread };
 }
 
 export function rememberListFilters(state: ModeFilterState, category: string, snapshot: ListFilterSnapshot): ModeFilterState {

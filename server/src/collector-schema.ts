@@ -46,6 +46,8 @@ export function installCollectorSchema(db: DatabaseSync) {
   add('crawl_sources', 'enabled_at', 'TEXT')
   add('crawl_sources', 'source_version', 'INTEGER NOT NULL DEFAULT 1')
   add('crawl_sources', 'x_user_id', 'TEXT')
+  add('collector_instances', 'x_cooldown_until', 'INTEGER')
+  add('collector_instances', 'x_reauth_required', 'INTEGER NOT NULL DEFAULT 0')
   add('crawl_progress', 'checked_at', 'TEXT')
   add('crawl_progress', 'next_attempt_at', 'INTEGER')
   add('crawl_run_sources', 'candidate_time', 'TEXT')
@@ -77,6 +79,21 @@ export function installCollectorSchema(db: DatabaseSync) {
       run_id INTEGER NOT NULL REFERENCES crawl_runs(id), from_time TEXT, to_time TEXT, created_at TEXT NOT NULL,
       UNIQUE(source_id,run_id)
     );
+    CREATE TABLE IF NOT EXISTS x_api_run_state(
+      run_id INTEGER PRIMARY KEY REFERENCES crawl_runs(id) ON DELETE CASCADE,
+      progress_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
+      retry_at INTEGER, reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS x_api_pending(
+      source_id INTEGER NOT NULL REFERENCES crawl_sources(id) ON DELETE CASCADE,
+      source_version INTEGER NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER,
+      PRIMARY KEY(source_id,source_version,event_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_pending_retry ON x_api_pending(source_id,source_version,retry_at);
+    CREATE TRIGGER IF NOT EXISTS clear_stale_api_pending AFTER UPDATE OF source_version,deleted_at ON crawl_sources
+      WHEN NEW.source_version<>OLD.source_version OR NEW.deleted_at IS NOT NULL
+      BEGIN DELETE FROM x_api_pending WHERE source_id=OLD.id; END;
     CREATE TABLE IF NOT EXISTS x_api_pages(
       run_id INTEGER NOT NULL REFERENCES crawl_runs(id),page INTEGER NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(run_id,page)
     );

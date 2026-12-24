@@ -56,15 +56,16 @@ export function service(env = process.env, transport = fetch) {
       if (!response.ok) throw Error('Server 拒绝采集结果 (' + response.status + ')')
       return response.json()
     }
-    async function read(action) {
-      if (Date.now() < retryAfter) throw Error('等待 X 限流解除')
-      for (let i = 0; i < 3; i++) {
+    async function read(action, attempts = 3) {
+      if (Date.now() < retryAfter) throw Error('等待 X API 恢复请求')
+      for (let i = 0; i < attempts; i++) {
         try {
           return await action()
         } catch (e) {
           if (e.status === 401) cred.expired()
-          if (e.status === 429) retryAfter = Math.max(e.retryAt || 0, Date.now() + 15000)
-          if (i === 2 || (e.status && e.status < 500) || ws.readyState !== 1) throw e
+          if (e.status === 402) retryAfter = Date.now() + 60 * 60_000
+          if (e.status === 429) retryAfter = e.retryAt > Date.now() ? e.retryAt : Date.now() + 15 * 60_000
+          if (i + 1 === attempts || (e.status && e.status < 500) || ws.readyState !== 1) throw e
           await new Promise((r) => setTimeout(r, 500 * (i + 1)))
         }
       }
@@ -78,7 +79,20 @@ export function service(env = process.env, transport = fetch) {
         for (let source of sources) {
           try {
             while (source && ws.readyState === 1) {
-              const page = await read(() => api.page(source))
+              const page = await read(() => api.page(source), 1)
+              // Only retry previously deferred events after reading the live page.
+              // A failure here must not replay the timeline or drop its results.
+              if (source.pendingIds?.length) {
+                try {
+                  page.recovered = await read(() => api.recover(source.pendingIds), 1)
+                  page.attemptedIds = source.pendingIds
+                } catch (e) {
+                  page.recoveryStatus = e.status
+                  page.recoveryRetryAt = retryAfter
+                  page.recoveryError = e.status ? e.message : '补查时网络请求失败'
+                  if (e.status === 403 || e.status === 404) page.attemptedIds = source.pendingIds
+                }
+              }
               const result = await write({
                 action: 'apiPage',
                 runId: source.runId,
@@ -87,6 +101,7 @@ export function service(env = process.env, transport = fetch) {
                 page: source.page,
                 ...page,
               })
+              if (Date.now() < retryAfter || cred.status().authStatus !== 'authorized') return
               source = result.more
             }
           } catch (e) {
@@ -98,9 +113,11 @@ export function service(env = process.env, transport = fetch) {
                 version: source.version,
                 page: source.page,
                 resetCursor: Boolean(source.cursor && e.status === 400),
+                httpStatus: e.status || (cred.status().authStatus === 'reauth' ? 401 : 0),
                 retryAfter,
-                error: e.message,
+                error: e instanceof TypeError || e.name === 'TimeoutError' ? 'X API 网络请求失败或超时' : e.message,
               })
+            if (Date.now() < retryAfter || cred.status().authStatus !== 'authorized') return
           }
         }
       } catch {

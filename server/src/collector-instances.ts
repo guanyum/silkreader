@@ -45,6 +45,8 @@ type Instance = {
   account_id: string | null
   handle: string | null
   last_seen: number | null
+  x_cooldown_until: number | null
+  x_reauth_required: number
   interval_minutes: number
   last_error: string | null
 }
@@ -152,7 +154,7 @@ export function onApiMessage(m: Machine, msg: Record<string, unknown>) {
   m.pendingApp = msg.pendingApp === true
   m.allowAppSecret = msg.allowAppSecret === true
   // Only the explicit browser confirmation creates the initial binding.
-  m.ready = !!(id && id === row.account_id && msg.authStatus === 'authorized' && m.configured)
+  m.ready = !row.x_reauth_required && !!(id && id === row.account_id && msg.authStatus === 'authorized' && m.configured)
   m.authorHistoryV1 = msg.authorHistoryV1 === true
   m.articleRefreshV1 = msg.articleRefreshV1 === true
   m.keywordIngestV2 = m.keywordSearchV1 = m.ready
@@ -401,6 +403,13 @@ export function instanceRoutes(onChange: () => void, stopSource: (sourceId: numb
       db.prepare('UPDATE collector_instances SET enabled=?,name=?,interval_minutes=? WHERE id=?').run(
         active, name, interval ?? row.interval_minutes, id,
       )
+      if (!active && row.kind === 'x-api') {
+        // No request is in flight while a source waits for its next attempt.
+        for (const source of db.prepare(`SELECT rs.source_id FROM crawl_run_sources rs
+          JOIN crawl_runs r ON r.id=rs.run_id JOIN x_api_run_state t ON t.run_id=r.id
+          WHERE r.collector_instance_id=? AND r.status='running' AND t.retry_at>?`).all(id, Date.now()))
+          stopSource(Number(source.source_id))
+      }
       if (id === 1 && interval !== undefined) {
         db.prepare(`UPDATE app_settings SET value_json=json_set(value_json,'$.interval_minutes',?),updated_at=?
           WHERE key='collector_policy'`).run(interval, stamp())

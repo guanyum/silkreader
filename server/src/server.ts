@@ -2,7 +2,7 @@ import {machines,instanceRow,enabled as instanceEnabled,ownsLease,onApiMessage,i
 import { collectorPolicy } from './collector-lifecycle.js';
 import { collectionInterval } from '../shared/collector-setup.js';
 import {bindingRoutes,callbackPage} from './x-api-binding.js';
-import {createApiSchedule,stopApiSource} from './x-api-schedule.js';
+import {createApiSchedule,stopApiSource,expireApiRuns} from './x-api-schedule.js';
 import { enqueueYouTube,expireReaderJobs,historyStatus } from './youtube-reader.js';
 import { type Job as SearchJob, type SearchHit, SearchError, XSearchJobs } from './x-search.js';
 import { chatGPTAuthFile, isChatGPTCompaction } from './chatgpt-responses.js';
@@ -1483,7 +1483,7 @@ function collectorAuth(headers:Headers) {
   return client&&client.ownerId===headers.get('x-collector-owner')&&client.leaseToken===headers.get('x-collector-lease')&&ownsLease(client)?client:null
 }
 
-function ingestSource(input: Record<string, unknown>, auth: { ip: string },transaction=immediate) {
+function ingestSource(input: Record<string, unknown>, auth: { ip: string },transaction=immediate, recovered: Observation[] = []) {
   const runId = asInt(input.runId); const sourceId = asInt(input.sourceId); const screenIndex = asInt(input.screenIndex);
   if (!runId || !sourceId || !screenIndex || screenIndex < 1) throw new Error('runId/sourceId/screenIndex 无效');
   return transaction(() => {
@@ -1494,7 +1494,7 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
     if (screenIndex === lastScreen) return json<Record<string, unknown>>(runSource.last_screen_result_json as string, { accepted: true, duplicateRequest: true });
     if (screenIndex !== lastScreen + 1) throw new Error(`屏次不连续：期望 ${lastScreen + 1}`);
 
-    const observations = (Array.isArray(input.observations) ? input.observations.slice(0, 100) as Observation[] : []).map(normalizeObservation);
+    const observations = (Array.isArray(input.observations) ? input.observations.slice(0, 100) as Observation[] : []).concat(recovered).map(normalizeObservation);
     const valid = observations.filter((item) => typeof item.xPostId === 'string' && /^\d+$/.test(item.xPostId)) as Array<ReturnType<typeof normalizeObservation> & { xPostId: string }>;
     const missing = observations.filter((item) => !item.xPostId);
     const localDuplicateCount = Math.max(0, asInt(input.localDuplicateCount) ?? 0);
@@ -1795,7 +1795,10 @@ function startupRecovery() {
   });
 }
 
-if(!maintenanceMode)startupRecovery();
+if(!maintenanceMode){startupRecovery();expireApiRuns();}
+setInterval(()=>{
+  if(!maintenanceActive())try{expireApiRuns();}catch(error){console.error('X API round expiry failed',error);}
+},30_000).unref();
 const missingRootsTimer=setInterval(()=>{if(!maintenanceActive())void queueMissingTimelineRoots().catch(error=>console.error('Missing timeline root queue failed',error));},60_000);
 missingRootsTimer.unref();
 
@@ -2924,10 +2927,11 @@ app.get('/api/runs',(c)=>{
   const limit = Number.isInteger(requested) ? Math.min(Math.max(requested,1),100) : 30;
   // Seek by run ID so new arrivals cannot displace the next batch of older runs.
   const runs = db.prepare(`
-    SELECT s.*,r.trigger_type,r.collector_instance_id,(SELECT kind FROM collector_instances WHERE id=r.collector_instance_id) AS collector_kind,x.query AS search_query,CASE WHEN x.run_id IS NOT NULL THEN r.run_key END AS search_job_id,
+    SELECT s.*,t.retry_at AS retry_at,t.reason AS page_error,r.trigger_type,r.collector_instance_id,(SELECT kind FROM collector_instances WHERE id=r.collector_instance_id) AS collector_kind,x.query AS search_query,CASE WHEN x.run_id IS NOT NULL THEN r.run_key END AS search_job_id,
       COALESCE(xs.unique_new_count,s.unique_new_count) AS unique_new_count,xs.duplicate_count,
       COALESCE(xs.visible_count,s.visible_count) AS visible_count,COALESCE(xs.luna_filtered_count,s.filtered_count) AS filtered_count
     FROM crawl_run_summary s JOIN crawl_runs r ON r.id=s.run_id
+    LEFT JOIN x_api_run_state t ON t.run_id=r.id
     LEFT JOIN x_search_runs x ON x.run_id=r.id LEFT JOIN crawl_run_sources xs ON xs.run_id=x.run_id
     WHERE s.run_id IN (
       SELECT id FROM crawl_runs WHERE id < ? AND run_key IS NOT 'system-context-posts'
@@ -2954,12 +2958,13 @@ app.get('/api/runs/:id',(c)=>{
   if(!Number.isInteger(runId)||runId<1)return c.json({error:'运行 ID 无效'},400);
   // Historical runs keep their original instance ID even after deletion or replacement.
   const summary=db.prepare(`
-    SELECT s.*,r.trigger_type,r.collector_instance_id,i.kind AS collector_kind,
+    SELECT s.*,t.retry_at AS retry_at,t.reason AS page_error,r.trigger_type,r.collector_instance_id,i.kind AS collector_kind,
       i.name AS instance_name,i.deleted_at AS instance_deleted_at,
       x.query AS search_query,CASE WHEN x.run_id IS NOT NULL THEN r.run_key END AS search_job_id,
       COALESCE(xs.unique_new_count,s.unique_new_count) AS unique_new_count,xs.duplicate_count,
       COALESCE(xs.visible_count,s.visible_count) AS visible_count,COALESCE(xs.luna_filtered_count,s.filtered_count) AS filtered_count
     FROM crawl_run_summary s JOIN crawl_runs r ON r.id=s.run_id
+    LEFT JOIN x_api_run_state t ON t.run_id=r.id
     LEFT JOIN collector_instances i ON i.id=r.collector_instance_id
     LEFT JOIN x_search_runs x ON x.run_id=r.id LEFT JOIN crawl_run_sources xs ON xs.run_id=x.run_id
     WHERE s.run_id=?
@@ -2982,7 +2987,7 @@ function ownsTask(m:Machine,type:'post'|'author',target:unknown,runId:unknown){
   return !!row&&Number(row.iid??1)===m.instanceId&&Number(runId)===row.run&&['queued','fetching'].includes(String(row.status))
 }
 const apiSchedule=createApiSchedule({
-  ingest:(input,client)=>ingestSource(input,client,op=>op()) as {threadFetchPostIds?:string[];originalFetchPostIds?:string[]},
+  ingest:(input,client,recovered)=>ingestSource(input,client,op=>op(),recovered as Observation[]) as {threadFetchPostIds?:string[];originalFetchPostIds?:string[]},
   commit:commitCapturedRun,
   enqueue(run,iid,thread,original){
     queueScheduledThreadFetches(run,thread,iid)
@@ -3034,7 +3039,7 @@ app.post('/api/v1/collector',async(c,next)=>{
   try{const input=await c.req.json<Record<string,unknown>>();diagnosticAction(input.action,{results:Array.isArray(input.results)?input.results.length:0});let result:unknown;
     const act=String(input.action)
     if(!ownsLease(auth))return c.json({error:'collector lease invalid'},401)
-    if(auth.kind==='x-api'&&!auth.ready&&act!=='article.fail')return c.json({error:'X 账号未授权'},409)
+    if(auth.kind==='x-api'&&!auth.ready&&act!=='article.fail'&&act!=='apiFailure'&&!(act==='apiPage'&&input.recoveryStatus===401))return c.json({error:'X 账号未授权'},409)
     if(['apiPlan','apiPage','apiFailure'].includes(act)){
       if(auth.kind!=='x-api')return c.json({error:'采集器类型无效'},403)
       if(act==='apiPlan'&&!mayCollect(auth.instanceId))return c.json({sources:[]})

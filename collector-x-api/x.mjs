@@ -2,6 +2,7 @@ import { articleId, parseArticle } from './article.mjs'
 
 // All identifiers stay strings, including the outer event of a repost.
 export const validId = (id) => typeof id === 'string' && /^[1-9]\d{0,24}$/.test(id)
+const userFields = 'id,name,username,profile_image_url'
 const articleExpansions = 'article.cover_media,article.media_entities'
 const fields = (modern, expandArticles) => ({
   [modern ? 'post.fields' : 'tweet.fields']:
@@ -11,7 +12,7 @@ const fields = (modern, expandArticles) => ({
     'author_id,attachments.media_keys,' +
     (expandArticles ? articleExpansions + ',' : '') +
     (modern ? 'referenced_posts' : 'referenced_tweets.id,referenced_tweets.id.author_id'),
-  'user.fields': 'id,name,username,profile_image_url',
+  'user.fields': userFields,
   'media.fields': 'media_key,type,url,preview_image_url,variants,width,height,duration_ms',
 })
 export class ApiError extends Error {
@@ -22,12 +23,15 @@ export class ApiError extends Error {
   }
 }
 export function client(accessToken, transport = fetch) {
-  let modern = true
+  // Only the tweet dialect explicitly expands the authors of referenced posts.
+  // Negotiate independently so a 400 on one route cannot change another route.
+  const dialects = new Map()
   const unsupported = new Set()
   async function get(path, query = {}, posts = true, retryFields = true, retryAuth = true) {
     const url = new URL('https://api.x.com/2/' + path)
     const single = /^tweets\/\d+$/.test(path)
     const endpoint = path.replace(/\/\d+/g, '/:id')
+    const modern = dialects.get(endpoint) ?? single
     const params = single ? {
       [modern ? 'post.fields' : 'tweet.fields']: 'article,entities',
       expansions: articleExpansions,
@@ -48,6 +52,7 @@ export function client(accessToken, transport = fetch) {
     // Some timeline endpoints do not accept article expansions. Keep the
     // original polling field set available independently of single-post lookup.
     if (r.status === 400 && posts && !single && !unsupported.has(endpoint)
+        && !/referenced_(?:tweets|posts)|(?:post|tweet)\.fields/i.test(JSON.stringify(body))
         && /article\.(cover_media|media_entities)|expansions/i.test(JSON.stringify(body))) {
       unsupported.add(endpoint)
       return get(path, query, posts, retryFields, retryAuth)
@@ -60,21 +65,25 @@ export function client(accessToken, transport = fetch) {
         JSON.stringify(body),
       )
     ) {
-      modern = !modern
+      dialects.set(endpoint, !modern)
       return get(path, query, posts, false, retryAuth)
     }
-    if (!r.ok || !body)
+    if (!r.ok || !body) {
+      const delay = r.headers.get('retry-after')?.trim() || ''
+      const retryAt = /^\d+$/.test(delay) ? Date.now() + Number(delay) * 1000 : Date.parse(delay)
       throw new ApiError(
         {
-          400: 'X 拒绝了查询参数，请检查搜索语法',
+          400: 'X 拒绝了查询参数',
           401: 'X 授权已失效',
+          402: 'X API 额度不足，请检查开发者账户余额',
           403: 'X 账号无权读取此内容',
           404: 'X 找不到此内容',
           429: 'X 请求受限，稍后重试',
         }[r.status] || 'X 请求失败 (' + r.status + ')',
         r.status,
-        Number(r.headers.get('x-rate-limit-reset')) * 1000,
+        Math.max(Number(r.headers.get('x-rate-limit-reset')) * 1000 || 0, retryAt || 0),
       )
+    }
     return body
   }
   async function user(handle) {
@@ -84,28 +93,60 @@ export function client(accessToken, transport = fetch) {
     if (!validId(data?.id) || !data.username) throw new Error('无法确认作者身份')
     return data
   }
-  async function hydrate(json) {
+  async function hydrate(json, scheduled = false) {
     const included = json.includes || {}
     const entries = Array.isArray(json.data) ? json.data : json.data ? [json.data] : []
-    const embedded = included.posts || included.tweets || []
-    const missing = [
-      ...new Set(
-        entries.flatMap((p) =>
-          references(p)
-            .filter((r) => isRT(r) && validId(r.id) && !embedded.some((x) => x.id === r.id))
-            .map((r) => r.id),
-        ),
+    const posts = new Map([...(included.tweets || []), ...(included.posts || [])].map((p) => [p.id, p]))
+    const users = new Map((included.users || []).map((u) => [u.id, u]))
+    const media = [...(included.media || [])]
+    const roots = new Set(
+      entries.flatMap((p) =>
+        references(p)
+          .filter((r) => isRT(r) && validId(r.id))
+          .map((r) => r.id),
       ),
-    ]
-    if (missing.length) {
-      const roots = await get('tweets', { ids: missing.join(',') })
-      if (!missing.every((id) => roots.data?.some((p) => p.id === id))) throw new Error('转发原帖尚未补齐')
-      included.posts = [...embedded, ...roots.data]
-      for (const key of ['users', 'media'])
-        included[key] = [...(included[key] || []), ...(roots.includes?.[key] || [])]
+    )
+    const missing = [...roots].filter((id) => {
+      const p = posts.get(id)
+      return !p || !validId(p.author_id) || !Number.isFinite(Date.parse(p.created_at))
+    })
+    // A missing resource is local to the affected event. Auth, quota and
+    // transport errors must remain distinguishable from a deleted post.
+    async function supplement(...args) {
+      try {
+        return await get(...args)
+      } catch (e) {
+        if (scheduled && [403, 404].includes(e.status)) return {}
+        throw e
+      }
     }
-    const observations = parsePosts({ ...json, includes: included })
-    if (observations.length !== entries.length) throw new Error('X 返回的主记录不完整')
+    if (missing.length) {
+      const result = await supplement('tweets', { ids: missing.join(',') })
+      for (const p of result.data || []) if (roots.has(p.id)) posts.set(p.id, p)
+      for (const u of result.includes?.users || []) if (u.username) users.set(u.id, u)
+      media.push(...(result.includes?.media || []))
+      if (!scheduled && missing.some((id) => !posts.has(id))) throw new ApiError('转发原帖尚未补齐', 422)
+    }
+    // An embedded post with author_id need not have a matching includes.users entry.
+    const authors = scheduled ? [...entries] : []
+    for (const id of roots) authors.push(posts.get(id))
+    const ids = [
+      ...new Set(authors.map((p) => p?.author_id).filter((id) => validId(id) && !users.get(id)?.username)),
+    ]
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100)
+      const result = await supplement('users', { ids: batch.join(','), 'user.fields': userFields }, false)
+      for (const u of result.data || []) if (batch.includes(u.id) && u.username) users.set(u.id, u)
+    }
+    const observations = parsePosts({
+      ...json,
+      includes: {
+        posts: [...posts.values()],
+        users: [...users.values()],
+        media,
+      },
+    })
+    if (observations.length !== entries.length) throw new ApiError('X 返回的主记录缺少有效 ID', 422)
     return observations
   }
   async function search(query) {
@@ -189,15 +230,15 @@ export function client(accessToken, transport = fetch) {
     }
     return thread
   }
-  async function lookup(ids) {
+  async function lookup(ids, scheduled = false) {
     if (!ids.length || ids.length > 100 || !ids.every(validId)) throw new Error('帖子 ID 无效')
-    return hydrate(await get('tweets', { ids: ids.join(',') }))
+    return hydrate(await get('tweets', { ids: ids.join(',') }), scheduled)
   }
   async function page(source) {
     const list = source.kind === 'list',
       feed = source.kind === 'following'
     const target = list ? source.listId : source.userId
-    if (!validId(target)) throw new Error('缺少来源 ID')
+    if (!validId(target)) throw new ApiError('缺少来源 ID', 422)
     const route = list
       ? 'lists/' + target + '/tweets'
       : 'users/' + target + (feed ? '/timelines/reverse_chronological' : '/tweets')
@@ -208,25 +249,31 @@ export function client(accessToken, transport = fetch) {
     }
     if (source.cursor) query.pagination_token = source.cursor
     const response = await get(route, query)
-    if (!Array.isArray(response.data) && response.meta?.result_count !== 0) throw new Error('时间线没有有效结果')
+    if (!Array.isArray(response.data) && response.meta?.result_count !== 0) throw new ApiError('时间线没有有效结果', 422)
     if (
-      response.errors?.length &&
-      (!response.data?.length ||
-        response.errors.some((e) => e.parameter === 'ids') ||
-        response.meta?.result_count > response.data.length)
+      response.meta?.result_count > (response.data?.length || 0) ||
+      (response.errors?.length && (!response.data?.length || response.errors.some(e => e.parameter === 'ids')))
     )
-      throw new Error('时间线返回部分主记录')
-    const items = await hydrate(response)
-    if (
-      items.some(
-        (x) =>
-          !Number.isFinite(Date.parse(x.publishedAt)) ||
-          !x.authorHandle ||
-          (x.isRepost && !x.repostPost?.authorHandle),
-      )
-    )
-      throw new Error('主记录缺少发布时间或作者')
-    return { observations: items, next: response.meta?.next_token || null }
+      throw new ApiError('时间线返回部分主记录', 422)
+    const items = await hydrate(response, true)
+    const observations = items.map(item => {
+      const { xPostId, publishedAt } = item
+      if (!Number.isFinite(Date.parse(publishedAt))) throw new ApiError('X 时间线主记录缺少发布时间', 422)
+      const reason = missingReason(item)
+      if (!reason) return item
+      // Older servers cannot persist a deferred event before advancing the cursor.
+      if (!Array.isArray(source.pendingIds)) throw new ApiError(reason, 422)
+      return { xPostId, publishedAt, deferredReason: reason }
+    })
+    return { observations, next: response.meta?.next_token || null }
+  }
+  async function recover(ids) {
+    const complete = new Map()
+    for (const item of await lookup(ids, true)) {
+      if (ids.includes(item.xPostId) && Number.isFinite(Date.parse(item.publishedAt)) && !missingReason(item))
+        complete.set(item.xPostId, item)
+    }
+    return [...complete.values()]
   }
   async function article(postXId, expectedId) {
     if (!validId(postXId) || !validId(expectedId)) throw new ApiError('文章标识无效', 400)
@@ -239,9 +286,17 @@ export function client(accessToken, transport = fetch) {
       throw new ApiError('X 未返回可验证的文章全文', 422)
     return item
   }
-  return { get, user, search, author, lookup, page, continuations, article }
+  return { get, user, search, author, lookup, page, recover, continuations, article }
 }
-const references = (p) => p.referenced_posts || p.referenced_tweets || []
+function missingReason(item) {
+  if (!item.authorHandle) return '发帖人资料缺失'
+  if (!item.isRepost) return null
+  const original = item.repostPost
+  if (!original || !Number.isFinite(Date.parse(original.publishedAt))) return '转发原帖缺失或不可见'
+  if (!original.authorHandle) return '转发原作者资料缺失'
+  return null
+}
+const references = (p) => p.referenced_posts?.length ? p.referenced_posts : p.referenced_tweets || []
 const isRT = (r) => r.type === 'retweeted' || r.type === 'reposted'
 export function parsePosts(json) {
   const { users = [], media = [], posts, tweets = [] } = json.includes || {}

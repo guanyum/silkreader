@@ -1,4 +1,4 @@
-import {CollectorSettings,type Collector} from './collector-instances'
+import {CollectorSettings,Sources as XSubscriptions,type Collector} from './collector-instances'
 'use client';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -59,6 +59,7 @@ export function SettingsPanel({ setupOnly=false, memory, parentMemory, collector
   const youtubeInstances = available('youtube-api'), podcastInstances = available('xyz')
   const current = (rows: Collector[]) => rows.find(row => row.id === picked[row.kind]) ?? rows[0]
   const yt = current(youtubeInstances), xyz = current(podcastInstances)
+  const apiInstances = available('x-api'), selectedApi = current(apiInstances)
   // Older installations may have several collectors for the same subscription platform.
   function instancePicker(rows: Collector[], selected?: Collector) {
     if (!selected || rows.length < 2) return null
@@ -214,6 +215,10 @@ export function SettingsPanel({ setupOnly=false, memory, parentMemory, collector
       {subscriptions && <div className={setupOnly ? "space-y-6" : "settings-gutter mx-auto max-w-2xl space-y-[27px] pt-5 pb-7"}>
         <CollectorSettings onSetupRows={setupOnly ? setSetupRows : undefined}/>
         {!setupOnly && <PostCategoriesSetting memory={memory} labels={categories} onChange={acceptCategories} onReload={()=>void reloadCategories()} />}
+        {selectedApi && <div>{instancePicker(apiInstances, selectedApi)}
+          <XSubscriptions key={selectedApi.id} m={selectedApi} categoryRevision={categoryRevision}
+            done={() => window.dispatchEvent(new CustomEvent('silk-collectors', { detail: { savedId: selectedApi.id } }))} />
+        </div>}
         {(!collectors||yt)&&<div>{instancePicker(youtubeInstances, yt)}<YouTubeSourcesSetting memory={memory} key={yt?.id} instanceId={yt?.id} categories={sourceCategories} categoryRevision={categoryRevision} onPage={onYouTubePage} /></div>}
         {(!collectors||xyz)&&<div>{instancePicker(podcastInstances, xyz)}<YouTubeSourcesSetting memory={memory} key={xyz?.id} instanceId={xyz?.id} podcast categories={sourceCategories} categoryRevision={categoryRevision} onPage={onPodcastPage} /></div>}
         {!setupOnly && <BlockedAuthorsSetting expanded={false} navigate={() => navigate('blocked')} />}

@@ -195,17 +195,17 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     if (!root) return;
     const viewport = window.visualViewport;
     const input = promptInput.current;
-    let restingHeight = viewport?.height || window.innerHeight;
+    let restingHeight = Math.max(viewport?.height || 0, window.innerHeight);
     const updateViewport = () => {
       const height = viewport?.height || window.innerHeight;
       const focused = input === document.activeElement;
-      if (!focused) restingHeight = height;
+      if (!focused) restingHeight = Math.max(height, window.innerHeight);
       const keyboardOpen = focused && restingHeight - height > 100;
       setKeyboardOpen(keyboardOpen);
       const offsetTop = viewport?.offsetTop ?? 0;
-      // Without a keyboard or pan, stale visualViewport readings must not
-      // leave a gap or push the composer under the returning browser toolbar.
-      const layout = keyboardOpen || Math.round(offsetTop) > 0
+      // Toolbar changes can leave a nonzero offset and an old height together.
+      // Only a focused composer with a soft keyboard needs visual coordinates.
+      const layout = keyboardOpen
         ? aiSheetLayout(window.innerHeight, height, offsetTop)
         : null;
       root.style.height = layout ? `${layout.rootHeight}px` : '';

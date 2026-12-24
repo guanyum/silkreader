@@ -52,13 +52,13 @@ test('author conversion, long text, media, repost and direct parent use the orig
   assert.equal(item.repostPost.authorId, '100')
   assert.equal(item.repostPost.mediaItems.length, 1)
 })
-test('legacy field fallback is negotiated once; unexpanded repost is fetched by ID', async () => {
+test('modern field fallback is negotiated per route; unexpanded repost is fetched by ID', async () => {
   const calls = []
   const x = api(async (url) => {
     calls.push(url)
-    if (url.searchParams.has('post.fields'))
-      return Response.json({ title: 'invalid post.fields' }, { status: 400 })
     if (url.searchParams.get('ids') === '10') return batch([post('10')])
+    if (url.searchParams.has('tweet.fields'))
+      return Response.json({ title: 'invalid tweet.fields' }, { status: 400 })
     return batch([
       { ...post('20'), referenced_posts: undefined, referenced_tweets: [{ type: 'retweeted', id: '10' }] },
     ])
@@ -70,6 +70,10 @@ test('legacy field fallback is negotiated once; unexpanded repost is fetched by 
   assert.equal(calls[1].searchParams.get('since_id'), '11')
   assert.ok(!calls[1].searchParams.has('start_time'))
   assert.equal(calls[2].pathname, '/2/tweets')
+  assert.ok(calls[2].searchParams.has('tweet.fields'))
+  await x.page({ kind: 'author', userId: '100', sinceId: '11' })
+  assert.ok(calls[3].searchParams.has('post.fields'))
+  assert.equal(calls.length, 5)
 })
 test('missing primary records, unavailable origin and no authorization must not look like an empty page', async () => {
   for (const data of [
@@ -83,6 +87,15 @@ test('missing primary records, unavailable origin and no authorization must not 
   await assert.rejects(
     api(async () => Response.json({}, { status: 429, headers: { 'x-rate-limit-reset': '2000' } })).user('writer'),
     { status: 429, retryAt: 2000000 },
+  )
+  const now = Date.now()
+  await assert.rejects(
+    api(async () => Response.json({}, { status: 429, headers: { 'Retry-After': '120' } })).user('writer'),
+    e => e.status === 429 && e.retryAt >= now + 120000 && e.retryAt <= Date.now() + 120000,
+  )
+  await assert.rejects(
+    api(async () => Response.json({}, { status: 429, headers: { 'Retry-After': new Date(3000000).toUTCString() } })).user('writer'),
+    { status: 429, retryAt: 3000000 },
   )
 })
 test('only explicit recent search uses recency, preserves syntax and first-hit order, and flags incomplete results', async () => {
@@ -263,4 +276,91 @@ test('author history uses exclusive until_id and leaves ordinary refresh unchang
   assert.equal(requests[0].get('until_id'),'100')
   assert.equal(requests[1].has('until_id'),false)
   await assert.rejects(x.author('@writer','oops'))
+})
+
+const following = { kind: 'following', userId: '101', sinceId: '1', pendingIds: [] }
+const rt = (event, id) => ({ ...post(event), referenced_tweets: [{ id, type: 'retweeted' }] })
+const nested = (id, owner = '200') => ({ ...post(id), author_id: owner })
+
+test('expanded repost authors require no extra read. Partial users are looked up once by unique ID', async () => {
+  const original = { id: '200', username: 'original' }
+  for (const populated of [true, false]) {
+    let requests = 0
+    const x = api(async (url) => {
+      requests++
+      if (url.pathname === '/2/users') {
+        assert.equal(url.searchParams.get('ids'), '200')
+        assert.equal(url.searchParams.has('tweet.fields'), false)
+        return Response.json({ data: [original] })
+      }
+      assert.ok(url.searchParams.get('expansions').split(',').includes('referenced_tweets.id.author_id'))
+      return Response.json({
+        data: [post('15'), rt('14', '3'), rt('13', '2')],
+        includes: { tweets: [nested('3'), nested('2')], users: populated ? [author, original] : [author] },
+        meta: { next_token: 'next' },
+      })
+    })
+    const page = await x.page(following)
+    assert.equal(page.next, 'next')
+    assert.deepEqual(
+      page.observations.map((o) => o.repostPost?.authorHandle),
+      [undefined, '@original', '@original'],
+    )
+    assert.equal(requests, populated ? 1 : 2)
+  }
+})
+
+test('one inaccessible origin or user leaves a durable event envelope only on capable servers', async () => {
+  let timeline = 0
+  const x = api(async (url) => {
+    if (url.pathname === '/2/users') {
+      assert.equal(url.searchParams.get('ids'), '200,300')
+      return Response.json({ data: [{ id: '200', username: 'found' }], errors: [{ value: '300' }] })
+    }
+    if (url.pathname === '/2/tweets') {
+      assert.equal(url.searchParams.get('ids'), '4')
+      return Response.json({ errors: [{ value: '4' }] })
+    }
+    timeline++
+    return Response.json({
+      data: [rt('17', '4'), rt('16', '3'), rt('15', '2'), post('14')],
+      includes: { tweets: [nested('3'), nested('2', '300')], users: [author] },
+    })
+  })
+  const { observations: rows } = await x.page(following)
+  assert.equal(timeline, 1)
+  assert.deepEqual(rows[0], { xPostId: '17', publishedAt: at, deferredReason: '转发原帖缺失或不可见' })
+  assert.equal(rows[1].repostPost.authorHandle, '@found')
+  assert.deepEqual(rows[2], { xPostId: '15', publishedAt: at, deferredReason: '转发原作者资料缺失' })
+  assert.equal(rows[3].authorHandle, '@writer')
+  await assert.rejects(x.page({ ...following, pendingIds: undefined }), { status: 422 })
+})
+
+test('recover only the requested events with usable author records. Global API errors stay errors', async () => {
+  const x = api(async (u) =>
+    u.pathname === '/2/users'
+      ? Response.json({ errors: [{ value: '200' }] })
+      : Response.json({
+          data: [post('23'), post('22'), rt('21', '7')],
+          includes: { users: [author], tweets: [nested('7')] },
+        }),
+  )
+  assert.deepEqual(
+    (await x.recover(['22', '21'])).map((p) => p.xPostId),
+    ['22'],
+  )
+  for (const status of [401, 402, 429, 500]) {
+    const broken = api(async (u) =>
+      u.pathname === '/2/users'
+        ? Response.json({}, { status })
+        : Response.json({ data: [rt('21', '7')], includes: { users: [author], tweets: [nested('7')] } }),
+    )
+    await assert.rejects(
+      broken.page(following),
+      (e) => e.status === status && (status !== 402 || /额度不足/.test(e.message)),
+    )
+  }
+  await assert.rejects(api(async () => batch([{ ...post('33'), created_at: null }])).page(following), {
+    status: 422,
+  })
 })

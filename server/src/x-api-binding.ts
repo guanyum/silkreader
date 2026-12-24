@@ -201,7 +201,7 @@ export function bindingRoutes(port: number, onReady: (m: Machine) => void) {
       const saved = await rpc(m, { step: 'confirm', session: s.nonce, expectedId: s.accountId })
       if (!current(s) || saved.accountId !== s.accountId) throw Error('采集器未确认账号，请重新授权')
       db.prepare(
-        "UPDATE collector_instances SET account_id=?,handle=?,auth_status='authorized',last_error=NULL WHERE id=?",
+        "UPDATE collector_instances SET account_id=?,handle=?,auth_status='authorized',x_reauth_required=0,last_error=NULL WHERE id=?",
       ).run(s.accountId, s.handle, id)
       if (
         !row.account_id &&
