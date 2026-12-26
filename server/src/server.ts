@@ -1,8 +1,9 @@
-import {machines,instanceRow,enabled as instanceEnabled,ownsLease,onApiMessage,instanceRoutes,chooseInstance,socketIdentity,type Machine} from './collector-instances.js';
+import {blockedAuthorsSql, xAuthorPostsSql, authorDirectory, authorPage, authorFallback, recordPostAuthor, xIdentity, xSubscriptionIdentity, validUserId} from './x-authors.js';
+import {machines,instanceRow,enabled as instanceEnabled,ownsLease,coolingReason,mayFetch,restartAuthorSource,onApiMessage,instanceRoutes,chooseInstance,socketIdentity,type Machine} from './collector-instances.js';
 import { collectorPolicy } from './collector-lifecycle.js';
 import { collectionInterval } from '../shared/collector-setup.js';
 import {bindingRoutes,callbackPage} from './x-api-binding.js';
-import {createApiSchedule,stopApiSource,expireApiRuns} from './x-api-schedule.js';
+import {applyGate,createApiSchedule,stopApiSource,expireApiRuns} from './x-api-schedule.js';
 import { enqueueYouTube,expireReaderJobs,historyStatus } from './youtube-reader.js';
 import { type Job as SearchJob, type SearchHit, SearchError, XSearchJobs } from './x-search.js';
 import { chatGPTAuthFile, isChatGPTCompaction } from './chatgpt-responses.js';
@@ -15,9 +16,10 @@ import { ArticleReaderTranslationService, articleReaderTranslationErrorResponse,
 import { translateBatch } from './article-translation.js';
 import { ArticlePreviewError, articlePreviewErrorResponse, createArticlePreviewService } from './article-preview.js';
 import { createXArticlePreviewService, XArticlePreviewError } from './x-article-preview.js';
-import { maxTranslationChars, saveTranslation, translationBatchSize, translationView, withoutTranslationNotice } from './post-translation.js';
+import { getTranslationLanguage } from './language-settings.js';
+import { hasTargetScript, maxTranslationChars, saveTranslation, translationBatchSize, translationView, withoutTranslationNotice } from './post-translation.js';
 import { createPostAiModel } from './post-ai-model.js';
-import { configuredPostCategories, podcastFallback, savePostCategories, sourceFallback } from './post-categories.js';
+import { configuredPostCategories, postFallback, savePostCategories, sourceFallback } from './post-categories.js';
 import { createPostAiWorker } from './post-ai-worker.js';
 import { createBackgroundModelSlot } from './background-model-slot.js';
 import { readerRequestAllowed } from './request-security.js';
@@ -479,7 +481,7 @@ function quoteAsObservation(quote:StoredQuotePost) {
 }
 
 function promoteQuotedOriginal(quote:StoredQuotePost|null,wrapperXPostId:string,sourceId:number,runId:number,stamp:string) {
-  if(!isXPostId(quote?.xPostId)||quote.xPostId===wrapperXPostId||isBlockedAuthor(quote.authorHandle))return;
+  if(!isXPostId(quote?.xPostId)||quote.xPostId===wrapperXPostId||isBlockedAuthor(quote.authorHandle,quote.authorId))return;
   let row=db.prepare('SELECT id,context_only,source_ids_json,extractor_version FROM posts WHERE x_post_id=?').get(quote.xPostId) as {id:number;context_only:number;source_ids_json:string;extractor_version:string}|undefined;
   if(!row){
     const inserted=upsertContextObservation(quoteAsObservation(quote),sourceId,runId,stamp);
@@ -812,7 +814,7 @@ function storedMediaItems(raw: string | null | undefined) {
 function publicPostBase(row:Record<string,unknown>) {
   const media=storedMediaItems(typeof row.mediaJson==='string'?row.mediaJson:null);
   const {mediaJson:_mediaJson,youtubeAvatarUrl,youtubeAvatarCheckedAt,translationOffset,...post}=row;
-  const translated=row.bodyRichJson ? translationView({xPostId:row.xPostId,bodyRichJson:row.bodyRichJson,postTranslation:row.postTranslation,translationOffset}) : {};
+  const translated=row.bodyRichJson ? translationView({xPostId:row.xPostId,bodyRichJson:row.bodyRichJson,postTranslation:row.postTranslation,translationOffset,translationTarget:row.translationTarget}) : {};
   const sourceAvatarUrl = youtubeAvatarUrl && typeof row.firstSourceId === 'number'
     ? youtubeSourceAvatarPath(row.firstSourceId, youtubeAvatarUrl, youtubeAvatarCheckedAt, Date.now())
     : null;
@@ -931,12 +933,14 @@ function resolvedPostForFetch(xPostId:string) {
 }
 
 function sendPostFetch(client:SocketClient,xPostId:string,priority:'interactive'|'background'='interactive',forceOverwrite=false) {
+  if(!mayFetch(client.instanceId))return false;
   if(client.kind==='x-api'&&!client.ready)return
   const runId=db.prepare('SELECT run_id FROM post_fetch_jobs WHERE x_post_id=?').get(xPostId)?.run_id
   client.ws.send(JSON.stringify({type:'post.fetch.request',xPostId,priority,forceOverwrite,...client.kind==='x-api'?{runId}:{}}));
 }
 
 function sendArticleRefresh(client:SocketClient,task:NonNullable<ReturnType<typeof articleRefreshTask>>) {
+  if(!mayFetch(client.instanceId))return false;
   if(!client.articleRefreshV1 || (client.kind==='x-api' && !client.ready) || !ownsLease(client) ||
       !instanceEnabled(client.instanceId) || !articleRefreshJobs.canDispatch(task,client.instanceId))return;
   const updated=db.prepare("UPDATE crawl_runs SET collector_owner_id=?,collector_instance=? WHERE run_key=? AND collector_instance_id=? AND trigger_type='on_demand_article' AND status='running'").run(client.ownerId,client.instance??null,task.taskId,client.instanceId);
@@ -945,6 +949,7 @@ function sendArticleRefresh(client:SocketClient,task:NonNullable<ReturnType<type
 }
 
 function pushPendingPostFetches(client:SocketClient) {
+  if(!mayFetch(client.instanceId))return false;
   const staleBefore=new Date(Date.now()-120_000).toISOString();
   db.prepare(`UPDATE post_fetch_jobs SET status='queued',updated_at=? WHERE status='fetching' AND updated_at<? AND collector_instance_id=?`).run(nowIso(),staleBefore,client.instanceId);
   const jobs=db.prepare(`SELECT r.run_key AS runKey,r.trigger_type AS triggerType,j.x_post_id AS xPostId,j.force_overwrite AS forceOverwrite,
@@ -959,33 +964,38 @@ function normalizeAuthorHandle(value:string) {
   return /^[A-Za-z0-9_]{1,32}$/.test(handle)?`@${handle}`:null;
 }
 
-function sendAuthorFetch(client:SocketClient,authorHandle:string) {
-  const job=db.prepare('SELECT run_id,before_id FROM author_fetch_jobs WHERE author_handle=?').get(authorHandle)
+function sendAuthorFetch(client:SocketClient,authorHandle:string,runId:number) {
+  if(!mayFetch(client.instanceId))return false;
+  const job=db.prepare('SELECT run_id,before_id,x_user_id FROM author_fetch_jobs WHERE run_id=? AND collector_instance_id=?').get(runId,client.instanceId)
   if(!job)return
   if(job.before_id&&!client.authorHistoryV1){
-    if(client.ackedRevision!==undefined||client.ready)failAuthorFetch(authorHandle,'请升级采集器后再补抓历史')
+    if(client.ackedRevision!==undefined||client.ready)failAuthorFetch(authorHandle,'请升级采集器后再补抓历史',runId)
     return
   }
   client.ws.send(JSON.stringify({type:'author.fetch.request',authorHandle,screenLimit:job.before_id?1:2,
-    ...(client.kind==='x-api'||job.before_id?{runId:job.run_id}:{}),...(job.before_id?{beforeId:job.before_id}:{})}));
+    ...(job.x_user_id?{userId:job.x_user_id}:{}),...(client.kind==='x-api'||job.before_id?{runId:job.run_id}:{}),...(job.before_id?{beforeId:job.before_id}:{})}));
 }
 
 function pushPendingAuthorFetches(client:SocketClient,historyOnly=false) {
   const stamp=nowIso();
   const staleBefore=new Date(Date.now()-120_000).toISOString();
   db.prepare(`UPDATE author_fetch_jobs SET status='queued',updated_at=? WHERE status='fetching' AND updated_at<? AND collector_instance_id=?`).run(stamp,staleBefore,client.instanceId);
-  const jobs=db.prepare(`SELECT author_handle AS authorHandle FROM author_fetch_jobs WHERE status IN ('queued','fetching') AND coalesce(collector_instance_id,1)=? AND (?=0 OR before_id IS NOT NULL) ORDER BY requested_at LIMIT 20`).all(client.instanceId,Number(historyOnly)) as Array<{authorHandle:string}>;
-  for(const job of jobs)sendAuthorFetch(client,job.authorHandle);
+  const jobs=db.prepare(`SELECT run_id runId,author_handle AS authorHandle FROM author_fetch_jobs WHERE status IN ('queued','fetching') AND coalesce(collector_instance_id,1)=? AND (?=0 OR before_id IS NOT NULL) ORDER BY requested_at LIMIT 20`).all(client.instanceId,Number(historyOnly)) as Array<{authorHandle:string;runId:number}>;
+  for(const job of jobs)sendAuthorFetch(client,job.authorHandle,job.runId);
 }
 
-function authorFetchStatus(authorHandle:string) {
-  const job=db.prepare(`SELECT run_id AS runId,before_id AS beforeId,collector_instance_id AS collectorInstanceId,author_handle AS authorHandle,status,requested_at AS requestedAt,updated_at AS updatedAt,last_error AS error,observed_count AS observedCount FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE`).get(authorHandle) as Record<string,unknown>|undefined;
+function authorFetchStatus(authorHandle:string,userId:string|null=null) {
+  const job=db.prepare(`SELECT run_id AS runId,before_id AS beforeId,collector_instance_id AS collectorInstanceId,author_handle AS authorHandle,status,requested_at AS requestedAt,updated_at AS updatedAt,last_error AS error,observed_count AS observedCount FROM author_fetch_jobs
+    WHERE x_user_id=? OR (x_user_id IS NULL AND author_handle=? COLLATE NOCASE AND (? IS NULL OR status IN ('queued','fetching')))
+    ORDER BY status IN ('queued','fetching') DESC, updated_at DESC LIMIT 1`).get(userId,authorHandle,userId) as Record<string,unknown>|undefined;
   if(!job)return{status:'idle',authorHandle,observedCount:0,collectorInstanceId:undefined};
   return{...job,collectorInstanceId:job.collectorInstanceId,status:['queued','fetching'].includes(String(job.status))&&!clients.has(Number(job.collectorInstanceId||1))?'waiting_collector':job.status};
 }
 
-function requestAuthorFetch(authorHandle:string,instanceId:number,beforeId:string|null=null) {
-  const current=authorFetchStatus(authorHandle);
+function requestAuthorFetch(authorHandle:string,instanceId:number,beforeId:string|null=null,userId:string|null=null) {
+  const current=authorFetchStatus(authorHandle,userId);
+  if(db.prepare("SELECT 1 FROM author_fetch_jobs WHERE status IN ('queued','fetching') AND author_handle=? AND x_user_id IS NOT ?").get(authorHandle,userId))
+    return {status:'busy',error:'同账号已有任务，请完成后重试'}
   // Classification is tracked per run. A captured page need not block the
   // next older cursor while its posts wait for the model.
   const capturedPage=beforeId!==null&&current.status==='classifying'&&'beforeId' in current&&current.beforeId!==beforeId
@@ -996,42 +1006,57 @@ function requestAuthorFetch(authorHandle:string,instanceId:number,beforeId:strin
   if(Number((db.prepare("SELECT count(*) AS count FROM author_fetch_jobs WHERE status IN ('queued','fetching') AND collector_instance_id=?").get(instanceId) as {count:number}).count)>=20)return{status:'queue_full',error:'作者抓取队列已满，请稍后重试'};
   const stamp=nowIso();
   const runId=createAuthorRun(authorHandle,stamp,instanceId,beforeId?1:2);
-  db.prepare(`INSERT INTO author_fetch_jobs(author_handle,status,requested_at,updated_at,last_error,observed_count,run_id,collector_instance_id,before_id) VALUES(?,'queued',?,?,NULL,0,?,?,?) ON CONFLICT(author_handle) DO UPDATE SET before_id=excluded.before_id,collector_instance_id=excluded.collector_instance_id,status='queued',requested_at=excluded.requested_at,updated_at=excluded.updated_at,last_error=NULL,observed_count=0,run_id=excluded.run_id`).run(authorHandle,stamp,stamp,runId,instanceId,beforeId);
+  const key=userId?'(x_user_id) WHERE x_user_id IS NOT NULL':'(author_handle) WHERE x_user_id IS NULL'
+  db.prepare(`INSERT INTO author_fetch_jobs(author_handle,status,requested_at,updated_at,last_error,observed_count,run_id,collector_instance_id,before_id,x_user_id) VALUES(?,'queued',?,?,NULL,0,?,?,?,?) ON CONFLICT `+key+` DO UPDATE SET author_handle=excluded.author_handle,before_id=excluded.before_id,collector_instance_id=excluded.collector_instance_id,status='queued',requested_at=excluded.requested_at,updated_at=excluded.updated_at,last_error=NULL,observed_count=0,run_id=excluded.run_id`).run(authorHandle,stamp,stamp,runId,instanceId,beforeId,userId);
   const client=clients.get(instanceId);
-  if(client)sendAuthorFetch(client,authorHandle);
-  return authorFetchStatus(authorHandle);
+  if(client)sendAuthorFetch(client,authorHandle,runId);
+  return authorFetchStatus(authorHandle,userId);
 }
 
 function translationCandidateSql(alias='posts') {
   const language=`lower(replace(COALESCE(NULLIF(trim(${alias}.source_language),''),'und'),'_','-'))`;
-  return '('+[...translationLanguages,'und','mul'].map(code=>`(${language}='${code}' OR ${language} LIKE '${code}-%')`).join(' OR ')+')';
+  const target=getTranslationLanguage();
+  return '('+[...translationLanguages,'zh','und','mul'].filter(code=>code!==target).map(code=>`(${language}='${code}' OR ${language} LIKE '${code}-%')`).join(' OR ')+')';
 }
 
 function queuePostTranslation(postId:number,parentRunId:number|null,stamp:string) {
   const post=db.prepare(`SELECT x_post_id AS xPostId,source_language AS sourceLanguage,post_translation AS postTranslation,translation_status AS translationStatus FROM posts WHERE id=?`).get(postId) as {xPostId:string;sourceLanguage:string|null;postTranslation:string|null;translationStatus:string|null}|undefined;
-  if(!post||!isTranslationCandidate(post.sourceLanguage,post.xPostId)||post.postTranslation||post.translationStatus==='skipped')return null;
+  if(!post||!isTranslationCandidate(post.sourceLanguage,post.xPostId,getTranslationLanguage())||post.postTranslation||post.translationStatus==='skipped')return null;
   if(post.translationStatus==='translating')return null;
   if(post.translationStatus!=='queued')db.prepare(`UPDATE posts SET translation_status='queued',translation_error=NULL,translation_requested_at=?,translation_run_id=NULL,translation_operation_id=NULL,translation_parent_run_id=?,updated_at=? WHERE id=?`).run(stamp,parentRunId,stamp,postId);
   return post.xPostId;
 }
 
-function requestPostTranslation(id:number) {
-  const post=db.prepare(`SELECT x_post_id AS xPostId,source_language AS sourceLanguage,post_translation AS postTranslation,translation_status AS translationStatus,translation_skip_reason AS translationSkipReason,translation_error AS translationError FROM posts WHERE id=?`).get(id) as {xPostId:string;sourceLanguage:string|null;postTranslation:string|null;translationStatus:string|null;translationSkipReason:string|null;translationError:string|null}|undefined;
-  if(!post)throw new Error('帖子不存在');
-  if(post.postTranslation)return{status:'ready',translation:withoutTranslationNotice(post.postTranslation)};
-  if(!canRequestTranslation(post))return{status:'skipped',reason:post.translationSkipReason|| (normalizeLanguage(post.sourceLanguage)==='zh'?'chinese':'unsupported')};
+function requestPostTranslation(id:number,retranslate:boolean) {
+  const post=db.prepare(`SELECT x_post_id AS xPostId,source_language AS sourceLanguage,translation_status AS translationStatus,
+    translation_skip_reason AS translationSkipReason FROM posts WHERE id=?`).get(id) as
+    {xPostId:string;sourceLanguage:string|null;translationStatus:string|null;translationSkipReason:string|null}|undefined;
+  const current=readPostTranslation(id);
+  if(!post||!current)throw new Error('帖子不存在');
+  const target=getTranslationLanguage();
+  if(current.translation && (!retranslate || current.translationTarget===target))return {
+    xPostId:post.xPostId,status:'ready',translation:current.translation,
+    translationTarget:current.translationTarget,translationCursor:current.translationCursor,
+  };
+  if(!canRequestTranslation(post,target)) {
+    const reason=normalizeLanguage(post.sourceLanguage)===target?(target==='zh'?'chinese':'same_language'):post.translationSkipReason||'unsupported';
+    return {xPostId:post.xPostId,status:'skipped',reason};
+  }
   if (!models.status('translation').configured) return {status:'failed',error:'Server 的帖子翻译模型尚未配置'};
   const unavailable=postAiWorker.manualError();
   if(unavailable)return {status:'failed',error:unavailable};
   const stamp=nowIso();
   if (!['queued','translating'].includes(post.translationStatus||'')) {
+    // Persist replacement intent across restarts without touching the old translation or offset.
     db.prepare(`UPDATE posts SET translation_status='queued',translation_error=NULL,translation_requested_at=?,
-      translation_run_id=NULL,translation_operation_id=NULL,translation_parent_run_id=NULL,translation_manual=1,updated_at=? WHERE id=?`).run(stamp,stamp,id);
+      feature=CASE WHEN post_translation IS NOT NULL THEN json_set(CASE WHEN json_valid(feature) THEN feature ELSE '{}' END,
+        '$.translationRequestedTarget',?) ELSE feature END,
+      translation_run_id=NULL,translation_operation_id=NULL,translation_parent_run_id=NULL,translation_manual=1,updated_at=? WHERE id=?`).run(stamp,target,stamp,id);
   } else {
     db.prepare('UPDATE posts SET translation_manual=1 WHERE id=?').run(id);
   }
   postAiWorker.wake();
-  return {status:post.translationStatus==='translating'?'translating':'queued'};
+  return {...current,error:null,status:post.translationStatus==='translating'?'translating':'queued'};
 }
 
 function createContextRun(stamp:string,instanceId:number) {
@@ -1222,9 +1247,11 @@ function initializePostScore(postId: number) {
 }
 
 function upsertContextObservation(item:ReturnType<typeof normalizeObservation>,sourceId:number,runId:number,stamp:string,forceOverwrite=false,contextCollectorInstanceId?:number) {
-  const existing=db.prepare(`SELECT id,body_rich_json,quote_post_json,extractor_version FROM posts WHERE x_post_id=?`).get(item.xPostId) as {id:number;body_rich_json:string;quote_post_json:string|null;extractor_version:string}|undefined;
+  const existing=db.prepare(`SELECT id,x_author_id,body_rich_json,quote_post_json,extractor_version FROM posts WHERE x_post_id=?`).get(item.xPostId) as {id:number;x_author_id:string|null;body_rich_json:string;quote_post_json:string|null;extractor_version:string}|undefined;
   if(existing){
-    if(item.authorId)db.prepare('UPDATE posts SET x_author_id=? WHERE id=? AND x_author_id IS NULL').run(item.authorId,existing.id)
+    if(existing.x_author_id && item.authorId && existing.x_author_id!==item.authorId)
+      return {id:existing.id,inserted:false}
+    recordPostAuthor(existing.id,item,stamp)
     // Force means fetch again. Keep richer data when an upstream is incomplete.
     const oldBody=json<StoredBody>(existing.body_rich_json,{});const oldLinks=Array.isArray(oldBody.links)?oldBody.links:[];
     const staleArticlePayload=oldLinks.some((link)=>link.cardType==='x_article')&&!item.links.some((link)=>link.cardType==='x_article');
@@ -1248,8 +1275,8 @@ function upsertContextObservation(item:ReturnType<typeof normalizeObservation>,s
     applyVideoScoreFloor(String(item.xPostId));
     return{id:existing.id,inserted:false};
   }
-  const result=db.prepare(`INSERT INTO posts(x_post_id,reply_to_x_post_id,first_seen_run_id,first_source_id,source_ids_json,author_name,author_handle,author_avatar_url,source_language,body_rich_json,raw_capture_json,media_json,quote_post_json,source_url,published_at,collected_at,category,status,extractor_version,filter_version,media_download_status,context_only,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'collector-v3-json','context-direct','pending',1,?,?)`).run(item.xPostId,item.replyToXPostId,runId,sourceId,JSON.stringify([sourceId]),item.authorName,item.authorHandle,item.authorAvatarUrl,item.sourceLanguage,storedBody(item,contextCollectorInstanceId),storedRawCapture(item),JSON.stringify(item.mediaItems),item.quotePost?JSON.stringify(item.quotePost):null,item.sourceUrl,item.publishedAt,stamp,'其他','unclassified',stamp,stamp);
-  if(item.authorId)db.prepare('UPDATE posts SET x_author_id=? WHERE id=?').run(item.authorId,result.lastInsertRowid)
+  const result=db.prepare(`INSERT INTO posts(x_post_id,reply_to_x_post_id,first_seen_run_id,first_source_id,source_ids_json,author_name,author_handle,author_avatar_url,source_language,body_rich_json,raw_capture_json,media_json,quote_post_json,source_url,published_at,collected_at,category,status,extractor_version,filter_version,media_download_status,context_only,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'collector-v3-json','context-direct','pending',1,?,?)`).run(item.xPostId,item.replyToXPostId,runId,sourceId,JSON.stringify([sourceId]),item.authorName,item.authorHandle,item.authorAvatarUrl,item.sourceLanguage,storedBody(item,contextCollectorInstanceId),storedRawCapture(item),JSON.stringify(item.mediaItems),item.quotePost?JSON.stringify(item.quotePost):null,item.sourceUrl,item.publishedAt,stamp,authorFallback(item.authorId,null),'unclassified',stamp,stamp);
+  recordPostAuthor(Number(result.lastInsertRowid),item,stamp)
   syncPostContent(db,Number(result.lastInsertRowid));
   upsertRepostSnapshot(Number(result.lastInsertRowid),item.repostPost,stamp);
   writeQuotedXPostId(String(item.xPostId),quotedXPostIdOf(item.quotePost,item.xPostId));
@@ -1261,7 +1288,7 @@ function upsertContextObservation(item:ReturnType<typeof normalizeObservation>,s
 // for /posts/x/:id, without promoting it or hiding the wrapper via a sighting.
 function storeAuthorRepost(observed:NormalizedObservation,sourceId:number,runId:number,stamp:string,instanceId:number,targets:Set<string>){
   const nested=observed.repostPost;
-  if(!isXPostId(nested?.xPostId)||nested.xPostId===observed.xPostId||isBlockedAuthor(nested.authorHandle))return;
+  if(!isXPostId(nested?.xPostId)||nested.xPostId===observed.xPostId||isBlockedAuthor(nested.authorHandle,nested.authorId))return;
   const {item,pure}=storedRepostObservation(observed);
   if(!pure||!(item.bodyText.trim()||item.articleText.trim()||item.mediaItems.length||item.links.length)){
     targets.add(nested.xPostId);
@@ -1284,11 +1311,13 @@ function ingestAuthorPosts(input:Record<string,unknown>,instanceId:number) {
   const authorHandle=typeof input.authorHandle==='string'?normalizeAuthorHandle(input.authorHandle):null;
   if(!authorHandle)throw new Error('作者标识无效');
   const observations=(Array.isArray(input.observations)?input.observations.slice(0,100):[]).map((item)=>normalizeObservation(item as Observation));
-  const matching=observations.filter((item)=>item.xPostId&&item.authorHandle?.toLowerCase()===authorHandle.toLowerCase());
+
 
   return immediate(()=>{
-    const job=db.prepare(`SELECT status,run_id AS runId,before_id AS beforeId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE`).get(authorHandle) as {status:string;runId:number|null;beforeId:string|null}|undefined;
+    const job=db.prepare(`SELECT status,run_id AS runId,before_id AS beforeId,x_user_id userId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching') AND collector_instance_id=?`).get(authorHandle,instanceId) as {userId:string|null;status:string;runId:number|null;beforeId:string|null}|undefined;
     if(!job||!['queued','fetching'].includes(job.status))throw new Error('作者抓取任务不存在或已经结束');
+    const matching=observations.filter(item=>item.xPostId && (job.userId
+      ? item.authorId===job.userId : item.authorHandle?.toLowerCase()===authorHandle.toLowerCase()))
     if(job.beforeId){
       if(input.runId!==job.runId||!Array.isArray(input.observations)||matching.length!==input.observations.length||
          matching.some(row=>!isXPostId(row.xPostId)||BigInt(row.xPostId!)>=BigInt(job.beforeId!)))throw Error('历史抓取结果不符合当前作者或时间范围')
@@ -1312,7 +1341,7 @@ function ingestAuthorPosts(input:Record<string,unknown>,instanceId:number) {
     clearResolvedReferences([...captured,...targets],instanceId);
     const addMember=db.prepare('INSERT OR IGNORE INTO author_fetch_members(run_id,post_id) VALUES(?,?)');
     for(const id of candidateIds)addMember.run(run.id,id);
-    db.prepare(`UPDATE author_fetch_jobs SET status='classifying',updated_at=?,last_error=NULL,observed_count=? WHERE author_handle=? COLLATE NOCASE`).run(stamp,matching.length,authorHandle);
+    db.prepare(`UPDATE author_fetch_jobs SET status='classifying',updated_at=?,last_error=NULL,observed_count=? WHERE run_id=?`).run(stamp,matching.length,run.id);
     db.prepare(`UPDATE crawl_run_sources SET status='success',started_at=COALESCE(started_at,?),finished_at=?,
       screens_processed=?,observed_count=?,unique_new_count=?,duplicate_count=? WHERE run_id=?`).run(stamp,stamp,job.beforeId?1:2,matching.length,insertedCount,matching.length-insertedCount,run.id);
     db.prepare(`UPDATE crawl_runs SET status='success',finished_at=?,post_ai_status='queued' WHERE id=?`).run(stamp,run.id);
@@ -1322,9 +1351,9 @@ function ingestAuthorPosts(input:Record<string,unknown>,instanceId:number) {
   });
 }
 
-function failAuthorFetch(authorHandle:string,error:string) {
-  const stamp=nowIso();const job=db.prepare(`SELECT run_id AS runId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE`).get(authorHandle) as {runId:number|null}|undefined;
-  const changed=db.prepare(`UPDATE author_fetch_jobs SET status='failed',updated_at=?,last_error=? WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching')`).run(stamp,error,authorHandle);
+function failAuthorFetch(authorHandle:string,error:string,runId?:number|null) {
+  const stamp=nowIso();const job=db.prepare(`SELECT run_id AS runId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching')`).get(authorHandle) as {runId:number|null}|undefined;
+  const changed=db.prepare(`UPDATE author_fetch_jobs SET status='failed',updated_at=?,last_error=? WHERE run_id=? AND status IN ('queued','fetching')`).run(stamp,error,runId??job?.runId??null);
   if(changed.changes&&job?.runId)failContextRun(job.runId,error,'AUTHOR_FETCH_FAILED');
   return{failed:true};
 }
@@ -1408,15 +1437,7 @@ function settingsRevision() {
 }
 
 function blockedAuthors(withAvatars = false) {
-  // Look up the newest post with a picture through the handle index. Collector
-  // snapshots and the plain X block list do not need to touch posts at all.
-  const avatar = withAvatars ? `, (
-    SELECT '/api/posts/' || p.id || '/avatar?size=200' FROM posts p
-    WHERE p.author_handle=b.author_handle COLLATE NOCASE AND p.author_avatar_url IS NOT NULL AND p.author_avatar_url<>''
-    ORDER BY p.id DESC LIMIT 1
-  ) AS avatarUrl` : '';
-  return db.prepare(`SELECT b.author_handle AS authorHandle,b.author_name AS authorName,b.created_at AS createdAt${avatar}
-    FROM blocked_authors b ORDER BY b.created_at DESC,b.author_handle COLLATE NOCASE`).all() as
+  return db.prepare(blockedAuthorsSql(withAvatars)).all() as
     Array<{authorHandle:string;authorName:string|null;createdAt:string;avatarUrl?:string|null}>;
 }
 
@@ -1425,25 +1446,48 @@ function authorNameForHandle(authorHandle:string) {
   return row?.authorName??null;
 }
 
-function isBlockedAuthor(authorHandle:string|null|undefined) {
-  const handle=typeof authorHandle==='string'?normalizeAuthorHandle(authorHandle):null;
-  return Boolean(handle&&db.prepare(`SELECT 1 FROM blocked_authors WHERE author_handle=? COLLATE NOCASE`).get(handle));
+function isBlockedAuthor(authorHandle:string|null|undefined,userId?:string|null) {
+  const handle=typeof authorHandle==='string'?normalizeAuthorHandle(authorHandle):null
+  return !!db.prepare(`SELECT 1 FROM blocked_authors WHERE x_user_id=? OR
+    (x_user_id IS NULL AND author_handle=? COLLATE NOCASE)`).get(userId??null,handle)
 }
 
-function blockAuthor(authorHandle:string,authorName?:string|null) {
-  const handle=normalizeAuthorHandle(authorHandle);
-  if(!handle)throw new Error('作者标识无效');
-  const name=optionalText(authorName,maxAuthorNameChars)||authorNameForHandle(handle);
-  const stamp=nowIso();
-  db.prepare(`INSERT INTO blocked_authors(author_handle,author_name,created_at) VALUES(?,?,?) ON CONFLICT(author_handle) DO UPDATE SET author_name=COALESCE(excluded.author_name,blocked_authors.author_name)`).run(handle,name,stamp);
-  return db.prepare(`SELECT author_handle AS authorHandle,author_name AS authorName,created_at AS createdAt FROM blocked_authors WHERE author_handle=? COLLATE NOCASE`).get(handle) as {authorHandle:string;authorName:string|null;createdAt:string};
+function blockedSources(handle:string,userId:string|null) {
+  return db.prepare(`SELECT s.id,s.start_on_resume FROM crawl_sources s JOIN subscriptions u ON u.id=s.subscription_id
+    WHERE u.platform='x' AND s.kind='author' AND s.manual=1 AND s.enabled=1 AND s.deleted_at IS NULL
+      AND (u.external_id=? OR (? IS NULL AND u.identifier=? COLLATE NOCASE))`).all(userId,userId,handle)
 }
 
-function unblockAuthor(authorHandle:string) {
-  const handle=normalizeAuthorHandle(authorHandle);
-  if(!handle)throw new Error('作者标识无效');
-  const result=db.prepare(`DELETE FROM blocked_authors WHERE author_handle=? COLLATE NOCASE`).run(handle);
-  return{authorHandle:handle,deleted:result.changes>0};
+function blockAuthor(authorHandle:string,authorName?:string|null,userId?:unknown) {
+  const requested=normalizeAuthorHandle(authorHandle)
+  const identity=xIdentity(userId,requested)
+  const handle=identity?.handle||requested
+  if(!handle||userId&&!identity)throw Error('作者标识无效')
+  const id=identity?.userId??null
+  const name=identity?.name||optionalText(authorName,maxAuthorNameChars)||(id?null:authorNameForHandle(handle))
+  const stamp=nowIso()
+  const key=id?'(x_user_id) WHERE x_user_id IS NOT NULL':'(author_handle) WHERE x_user_id IS NULL'
+  db.prepare(`INSERT INTO blocked_authors(author_handle,author_name,x_user_id,created_at)
+    VALUES(?,?,?,?) ON CONFLICT `+key+` DO UPDATE SET author_handle=excluded.author_handle,
+    author_name=COALESCE(excluded.author_name,blocked_authors.author_name)`).run(handle,name,id,stamp)
+  for(const row of blockedSources(handle,id))stopApiSource(Number(row.id))
+  return db.prepare(`SELECT author_handle AS authorHandle,author_name AS authorName,created_at AS createdAt,x_user_id AS userId
+    FROM blocked_authors WHERE x_user_id IS ? AND author_handle=? COLLATE NOCASE`).get(id,handle)
+}
+
+function unblockAuthor(authorHandle:string,userId?:string) {
+  const handle=normalizeAuthorHandle(authorHandle)
+  if(!handle||userId&&!validUserId(userId))throw Error('作者标识无效')
+  const id=userId??null
+  const result=db.prepare(`DELETE FROM blocked_authors WHERE x_user_id IS ? AND author_handle=? COLLATE NOCASE`).run(id,handle)
+  if(result.changes){
+    const stamp=nowIso()
+    for(const row of blockedSources(handle,id)){
+      stopApiSource(Number(row.id))
+      if(!row.start_on_resume) restartAuthorSource(Number(row.id),stamp)
+    }
+  }
+  return{authorHandle:handle,deleted:result.changes>0}
 }
 
 function bumpSettingsRevision() {
@@ -1489,7 +1533,7 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
   return transaction(() => {
     const runSource = db.prepare(`SELECT rs.*,s.collector_instance_id,s.kind,s.priority,s.category AS source_category,p.committed_post_id,p.committed_published_at FROM crawl_run_sources rs JOIN crawl_sources s ON s.id=rs.source_id JOIN crawl_progress p ON p.source_id=s.id WHERE rs.run_id=? AND rs.source_id=?`).get(runId, sourceId) as Record<string, unknown> | undefined;
     if (!runSource || runSource.status !== 'running') throw new Error('来源运行不存在或已结束');
-    const defaultCategory = sourceFallback(runSource.source_category);
+    const labels = configuredPostCategories();
     const lastScreen = Number(runSource.last_accepted_screen || 0);
     if (screenIndex === lastScreen) return json<Record<string, unknown>>(runSource.last_screen_result_json as string, { accepted: true, duplicateRequest: true });
     if (screenIndex !== lastScreen + 1) throw new Error(`屏次不连续：期望 ${lastScreen + 1}`);
@@ -1503,17 +1547,18 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
     const threadFetchPostIds=new Set<string>();
     const originalFetchPostIds=new Set<string>();
     let newest: Observation | undefined; let oldest: Observation | undefined;
-    const incomingPriority = Number(runSource.priority);
     const runSourceId = Number(runSource.id);
 
     const capturedIds:string[]=[];
     const insertPost = db.prepare(`INSERT OR IGNORE INTO posts(x_post_id,reply_to_x_post_id,first_seen_run_id,first_source_id,source_ids_json,author_name,author_handle,author_avatar_url,source_language,body_rich_json,raw_capture_json,media_json,quote_post_json,source_url,published_at,collected_at,category,status,filter_stage,filter_type,filter_reason,matched_rules_json,extractor_version,filter_version,media_download_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-    for (const observed of valid) {
-      const {item,pure,commented}=storedRepostObservation(observed);
+    const page=valid.map(observed=>({observed,...storedRepostObservation(observed)}))
+    const authors=authorPage(page.map(row=>row.item),runSource.source_category,labels,stamp)
+    for (const {observed,item,pure,commented} of page) {
       const sourceLanguage = typeof item.sourceLanguage === 'string' && item.sourceLanguage ? item.sourceLanguage.slice(0, 16) : null;
       if (!newest || (observed.publishedAt ?? '') > (newest.publishedAt ?? '')) newest = observed;
       if (!oldest || (observed.publishedAt ?? '9999') < (oldest.publishedAt ?? '9999')) oldest = observed;
-      if (isBlockedAuthor(observed.authorHandle)||isBlockedAuthor(item.authorHandle)) continue;
+      if (isBlockedAuthor(observed.authorHandle,observed.authorId)||isBlockedAuthor(item.authorHandle,item.authorId)) continue;
+      const defaultCategory = authors.fallback(item.authorId);
       capturedIds.push(item.xPostId);
       // Older Collectors do not include reply metadata on the nested original.
       // Confirm it through the bounded automatic-original queue. A direct fetch
@@ -1521,13 +1566,15 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
       if(pure&&(observed.repostPost?.isReply===undefined||(item.isReply&&!item.replyToXPostId)))originalFetchPostIds.add(item.xPostId);
       const wrapperKnown=pure?Boolean(db.prepare(`SELECT 1 FROM repost_sightings WHERE x_post_id=?`).get(observed.xPostId)||db.prepare(`SELECT 1 FROM posts WHERE x_post_id=?`).get(observed.xPostId)):false;
       if(pure)db.prepare(`INSERT OR IGNORE INTO repost_sightings(x_post_id,original_x_post_id,published_at,first_seen_at) VALUES(?,?,?,?)`).run(observed.xPostId,item.xPostId,observed.publishedAt,stamp);
-      const existing = db.prepare(`SELECT p.id,p.source_ids_json,p.first_source_id,p.body_rich_json,p.quote_post_json,p.context_only,p.quality_score,p.filter_stage,s.collector_instance_id AS first_instance,s.priority AS first_priority FROM posts p JOIN crawl_sources s ON s.id=p.first_source_id WHERE p.x_post_id=?`).get(item.xPostId) as { id: number; source_ids_json: string; first_source_id: number; body_rich_json: string; quote_post_json: string | null; context_only: number; quality_score: number | null; filter_stage: string | null; first_instance:number; first_priority: number } | undefined;
+      const existing = db.prepare(`SELECT p.id,p.category,p.x_author_id,p.source_ids_json,p.first_source_id,p.body_rich_json,p.quote_post_json,p.context_only,p.quality_score,p.filter_stage,s.collector_instance_id AS first_instance,s.priority AS first_priority FROM posts p JOIN crawl_sources s ON s.id=p.first_source_id WHERE p.x_post_id=?`).get(item.xPostId) as { id: number; category:string; x_author_id:string|null; source_ids_json: string; first_source_id: number; body_rich_json: string; quote_post_json: string | null; context_only: number; quality_score: number | null; filter_stage: string | null; first_instance:number; first_priority: number } | undefined;
       if (existing) {
         if(!pure||wrapperKnown)serverDuplicateCount += 1;
+        if(existing.x_author_id && item.authorId && existing.x_author_id!==item.authorId)continue;
         const ids = json<number[]>(existing.source_ids_json, []);
         const unassigned=!!existing.context_only||!existing.first_instance;
         const sourceIds=unassigned?[sourceId]:ids;
         const promote=unassigned;
+        authors.record(existing.id,item,existing.x_author_id);
         const avatarUrl = typeof item.authorAvatarUrl === 'string' && item.authorAvatarUrl ? item.authorAvatarUrl : null;
         const mediaItems = Array.isArray(item.mediaItems) ? item.mediaItems.slice(0, 8) : [];
         const oldStoredBody = json<StoredBody>(existing.body_rich_json, {});
@@ -1568,7 +1615,7 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
         upsertRepostSnapshot(existing.id,item.repostPost,stamp);
         applyVideoScoreFloor(item.xPostId);
         const aggregateReference=mergedQuote||(commented?item.repostPost:null);
-        syncFollowUpAggregate(item,{category:defaultCategory,firstSourceId:sourceId,collectedAt:stamp,quotePost:aggregateReference});
+        syncFollowUpAggregate(item,{category:promote?defaultCategory:existing.category,firstSourceId:promote?sourceId:existing.first_source_id,collectedAt:stamp,quotePost:aggregateReference});
         continue;
       }
       const status = 'unclassified';
@@ -1576,6 +1623,7 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
       const filterReason = null;
       const result = insertPost.run(item.xPostId,item.replyToXPostId,runId,sourceId,JSON.stringify([sourceId]),item.authorName ?? null,item.authorHandle ?? null,item.authorAvatarUrl ?? null,sourceLanguage,storedBody(item),storedRawCapture(item),JSON.stringify(item.mediaItems ?? []),item.quotePost ? JSON.stringify(item.quotePost) : null,item.sourceUrl ?? null,item.publishedAt ?? null,stamp,defaultCategory,status,null,filterType,filterReason,filterType ? JSON.stringify([filterType]) : null,'collector-v3-json','rules-v2+luna-v2','pending',stamp,stamp);
       if (result.changes) {
+        authors.record(Number(result.lastInsertRowid),item);
         syncPostContent(db,Number(result.lastInsertRowid));
         upsertRepostSnapshot(Number(result.lastInsertRowid),item.repostPost,stamp);
         initializePostScore(Number(result.lastInsertRowid));
@@ -1592,6 +1640,7 @@ function ingestSource(input: Record<string, unknown>, auth: { ip: string },trans
       }
     }
 
+    authors.flush()
     if(capturedIds.length){
       const refs=rememberReferences(capturedIds,Number(runSource.collector_instance_id??1),runId);
       for(const id of refs.ids)originalFetchPostIds.add(id);
@@ -1631,6 +1680,9 @@ function recordCall(input: Record<string, unknown>) {
 }
 
 function classify(input: Record<string, unknown>) {
+  const target=getTranslationLanguage();
+  // A settings change during a model call must not relabel old output.
+  const translationEnabled=input.translationEnabled!==false && (input.translationTarget??target)===target;
   const runId=asInt(input.runId);const auditPostId=asInt(input.postId); if((!runId&&!auditPostId)||!Array.isArray(input.results)) throw new Error('分类结果无效');
   if(!runId&&auditPostId){const target=db.prepare(`SELECT x_post_id AS xPostId FROM posts WHERE id=?`).get(auditPostId) as {xPostId:string}|undefined;if(!target||input.results.length!==1||(input.results[0] as Record<string,unknown>)?.post_id!==target.xPostId)throw new Error('单帖翻译结果与目标帖子不匹配');}
   const results=input.results.slice(0,100) as Array<Record<string,unknown>>;
@@ -1641,9 +1693,8 @@ function classify(input: Record<string, unknown>) {
   for(const raw of results){
     if(typeof raw.post_id!=='string')continue;
     const source=db.prepare('SELECT source_language AS language FROM posts WHERE x_post_id=?').get(raw.post_id) as {language:string|null}|undefined;
-    if(normalizeLanguage(source?.language)==='zh'&&raw.translation_state==='translated')throw new Error('中文原文不能写入外语翻译结果');
+    if(translationEnabled&&normalizeLanguage(source?.language)===target&&raw.translation_state==='translated')throw new Error('原文与翻译语言相同');
   }
-  const translationEnabled=input.translationEnabled!==false;
   const validCategories=input.translationOnly===true?[]:configuredPostCategories();
   let updated=0; const stamp=nowIso();
   for(const raw of results) {
@@ -1657,7 +1708,7 @@ function classify(input: Record<string, unknown>) {
       const video=media.some(item=>item.type==='video');
       const category = typeof raw.category === 'string' && validCategories.includes(raw.category)
         ? raw.category
-        : podcastFallback(raw.post_id,validCategories) ?? sourceFallback(current.category,validCategories);
+        : postFallback(raw.post_id,validCategories) ?? sourceFallback(current.category,validCategories);
       const minimum=podcastIdFromKey(raw.post_id)?podcastMinimumScore:video?6:0;
       const finalScore=Math.max(minimum,score!);
       const scoring=JSON.stringify(!input.scoringProvider || input.scoringProvider==='chatgpt' && input.scoringModel==='gpt-6-luna'
@@ -1679,11 +1730,11 @@ function classify(input: Record<string, unknown>) {
         const original=truncateUnicode(body,sent||translationBatchSize).value.trim();
         const prefix=withoutTranslationNotice(translation);
         const source = xPostLanguage(raw.post_id,current.language);
-        const supported = source ? source !== 'zh' && language === source : isTranslationLanguage(language);
-        if(supported&&prefix&&prefix!==original&&unicodeLength(prefix)<=maxTranslationChars&&/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(prefix)){
-          saveTranslation(db,raw.post_id,prefix,language,offset,stamp);
+        const supported = source ? source !== target && language === source : isTranslationLanguage(language,target);
+        if(supported&&prefix&&prefix!==original&&unicodeLength(prefix)<=maxTranslationChars&&hasTargetScript(prefix,target)){
+          saveTranslation(db,raw.post_id,prefix,language,offset,stamp,target);
         }else{
-          db.prepare("UPDATE posts SET translation_status='failed',translation_skip_reason=NULL,translation_error='模型未返回有效中文译文',updated_at=? WHERE x_post_id=?").run(stamp,raw.post_id);
+          db.prepare("UPDATE posts SET translation_status='failed',translation_skip_reason=NULL,translation_error='模型未返回有效译文',updated_at=? WHERE x_post_id=?").run(stamp,raw.post_id);
         }
       }else if(state==='failed'){
         db.prepare("UPDATE posts SET translation_status='failed',translation_skip_reason=NULL,translation_error='模型翻译结果或语言状态无效',updated_at=? WHERE x_post_id=?").run(stamp,raw.post_id);
@@ -1748,7 +1799,7 @@ function refreshActivePostAiRuns() {
 
 const postAiWorker=createPostAiWorker({
   model:postAiModel,backgroundSlot:backgroundModelSlot,allowed:()=>!maintenanceActive(),
-  translationEnabled:()=>collectorPolicy().translationEnabled,translationCandidateSql,applyResult:classify,
+  translationEnabled:()=>collectorPolicy().translationEnabled,translationTarget:getTranslationLanguage,translationCandidateSql,applyResult:classify,
   recordCall:(runId,postId,attempt)=>recordCall({runId,postId,call:attempt}),
   changed:refreshPostAiRuns,
 });
@@ -1866,6 +1917,8 @@ app.get('/api/articles/x-preview', c => {
 const articleRefreshJobs = createArticleRefreshJobs({ db,
   capability: id => {
     if (!instanceEnabled(id)) return 'disabled';
+    const reason=coolingReason(instanceRow(id)!)
+    if(reason) throw new ArticleRefreshError(reason,409)
     const client=clients.get(id);
     if (!client || !ownsLease(client)) return 'offline';
     if (client.kind==='x-api' && !client.ready) return 'unauthorized';
@@ -1894,6 +1947,7 @@ app.get('/api/articles/refresh/:taskId', c => {
   c.header('Cache-Control','no-store');try{return c.json(articleRefreshJobs.status(c.req.param('taskId')));}catch(error){const result=articleRefreshError(error);return c.json(result.body,result.status);}
 });
 const articleReaderTranslation = new ArticleReaderTranslationService({
+  translationTarget:getTranslationLanguage,
   dbFile,model:()=>models.selection('article').model,target:()=>models.target('article'),batchConcurrency:1,
   translator:(...args)=>backgroundModelSlot(()=>translateBatch(...args)),
 });
@@ -2021,16 +2075,17 @@ app.get('/api/posts',async(c)=>{
   const categories=authorMode||videoQueue?undefined:{sql:`SELECT category,count(*) AS count FROM (SELECT COALESCE(NULLIF(TRIM(p.category),''),'其他') AS category FROM ${categoryFromPosts} WHERE ${categoryStatClauses.join(' AND ')} ORDER BY ${orderTime} DESC,p.id DESC LIMIT 1000) recent GROUP BY category ORDER BY count DESC,category COLLATE NOCASE`,values:categoryStatValues};
   let categoryStats=!search&&categories?db.prepare(categories.sql).all(...categories.values) as Array<{category:string;count:number}>:[];
   timed('categories');
-  const stableAuthor=authorMode&&author&&!youtubeChannel&&!podcastChannel?
-    db.prepare("SELECT x_user_id id FROM crawl_sources WHERE kind='author' AND deleted_at IS NULL AND x_list_id=? COLLATE NOCASE AND x_user_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1").get(author)?.id:null
+  const identity=authorMode&&author&&!youtubeChannel&&!podcastChannel?xIdentity(c.req.query('userId'),author):undefined
+  if(c.req.query('userId') && !identity)return c.json({error:'无法确认作者身份，请刷新'},400)
+  const stableAuthor=identity?.userId
   const bySource=manualChannel && !manualChannel.channelId;
   const clauses=bySource ? ["p.x_post_id GLOB 'yt:*' AND p.first_source_id=?"]
     : youtubeChannel ? [`p.id IN (SELECT id FROM posts WHERE x_post_id GLOB 'yt:*' AND first_source_id IN (
-    SELECT source_id FROM youtube_subscriptions WHERE channel_id=? OR (channel_id IS NULL AND identifier=?))
+    SELECT source_id FROM youtube_sources WHERE channel_id=? OR (channel_id IS NULL AND identifier=?))
     UNION SELECT post_id FROM youtube_videos WHERE channel_id=?)`]
-    : podcastChannel ? ["p.id IN (SELECT e.post_id FROM podcast_episodes e JOIN podcast_subscriptions s ON s.source_id=e.source_id WHERE s.pid=?)"]
-    : stableAuthor?['(p.x_author_id=? OR (p.x_author_id IS NULL AND p.author_handle=? COLLATE NOCASE))']:authorMode?['p.author_handle=? COLLATE NOCASE']:['1=1'];
-  const values:Array<string|number|null>=bySource?[manualChannel.id]:youtubeChannel?[youtubeChannel,youtubeChannel,youtubeChannel]:podcastChannel?[podcastChannel]:stableAuthor?[String(stableAuthor),author]:authorMode?[author]:[];
+    : podcastChannel ? ["p.id IN (SELECT e.post_id FROM podcast_episodes e JOIN podcast_sources s ON s.source_id=e.source_id WHERE s.pid=?)"]
+    : stableAuthor?[xAuthorPostsSql]:authorMode?['p.author_handle=? COLLATE NOCASE']:['1=1'];
+  const values:Array<string|number|null>=bySource?[manualChannel.id]:youtubeChannel?[youtubeChannel,youtubeChannel,youtubeChannel]:podcastChannel?[podcastChannel]:stableAuthor?[stableAuthor,identity?.handle??null]:authorMode?[author]:[];
   if(author&&!youtubeChannel)clauses.push('NOT (p.context_only=1 AND EXISTS(SELECT 1 FROM repost_sightings rs WHERE rs.x_post_id=p.x_post_id))');
   if(!authorMode&&!favoriteMode)clauses.push('p.context_only=0');
   if(unreadMode) clauses.push('p.is_read=0');
@@ -2319,28 +2374,31 @@ app.get('/api/author-subscriptions',c=>{
   const youtube=youtubeAuthorChannel(key), podcast=podcastIdFromKey(key)
   const handle=normalizeAuthorHandle(key)
   if(!youtube&&!podcast&&!handle)return c.json({error:'作者无效'},400)
-  const kind=youtube?'youtube-api':podcast?'xyz':'x-api'
-  const find=db.prepare(youtube?`SELECT s.id FROM crawl_sources s JOIN youtube_subscriptions y ON y.source_id=s.id
-    WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND (y.manual=1 OR y.from_account=1)
-    AND COALESCE(y.channel_id,y.identifier)=?`:podcast?`SELECT s.id FROM crawl_sources s JOIN podcast_subscriptions y ON y.source_id=s.id
-    WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND (y.manual=1 OR y.account=1) AND y.pid=?`:
-    "SELECT id FROM crawl_sources WHERE collector_instance_id=? AND kind='author' AND deleted_at IS NULL AND x_list_id=? COLLATE NOCASE")
-  const instances=db.prepare('SELECT id FROM collector_instances WHERE kind=? AND deleted_at IS NULL AND (id>3 OR registered=1)').all(kind)
+  const identity=!youtube&&!podcast?xSubscriptionIdentity(c.req.query('userId'),handle):undefined
+  if(c.req.query('userId')&&!identity)return c.json({error:'无法确认作者身份'},400)
+  const keyId=youtube||podcast||identity?.userId
+  const object=db.prepare(`SELECT id,category FROM subscriptions WHERE platform=? AND external_id=?`)
+    .get(youtube?'youtube':podcast?'xyz':'x',keyId??null)
+  // Keep account membership separate. A synced channel can also be subscribed to locally.
+  const subscriptions=db.prepare(`SELECT s.collector_instance_id instanceId,s.id sourceId,s.enabled,s.manual,s.from_account
+    FROM crawl_sources s JOIN collector_instances i ON i.id=s.collector_instance_id
+    WHERE i.deleted_at IS NULL AND s.deleted_at IS NULL AND s.subscription_id=? AND (s.manual=1 OR s.from_account=1)`)
+    .all(object?.id??null).map(r=>({instanceId:r.instanceId,sourceId:r.sourceId,enabled:!!r.enabled,
+      manual:!!r.manual,account:!!r.from_account}))
   c.header('Cache-Control','no-store')
-  return c.json({subscriptions:instances.flatMap(({id})=>{
-    const source=find.get(id,youtube||podcast||handle)
-    return source||youtube&&platform.follows(Number(id),youtube)?[{instanceId:id,sourceId:source?.id}]:[]
-  })})
+  return c.json({subscriptions,userId:identity?.userId,category:object?.category??null})
 })
 
 app.get('/api/authors/:handle',(c)=>{
   const authorHandle=normalizeAuthorHandle(c.req.param('handle'));if(!authorHandle)return c.json({error:'作者标识无效'},400);
-  return c.json({authorHandle,authorName:authorNameForHandle(authorHandle),blocked:isBlockedAuthor(authorHandle)});
+  const identity=xIdentity(c.req.query('userId'),authorHandle)
+  return c.json({authorHandle:identity?.handle||authorHandle,authorName:identity?.name??authorNameForHandle(identity?.handle||authorHandle),blocked:isBlockedAuthor(identity?.handle||authorHandle,identity?.userId)});
 });
 
 app.get('/api/authors/:handle/refresh',(c)=>{
   const authorHandle=normalizeAuthorHandle(c.req.param('handle'));if(!authorHandle)return c.json({error:'作者标识无效'},400);
-  return c.json(authorFetchStatus(authorHandle));
+  const identity=xIdentity(c.req.query('userId'),authorHandle)
+  return c.json(authorFetchStatus(identity?.handle||authorHandle,identity?.userId));
 });
 
 type KeywordRun={runId:number;collectorInstanceId:number;id:string;query:string;phase:'capturing'|'processing'|'done'|'failed';error:string|null};
@@ -2432,7 +2490,7 @@ function searchFor(id:number){
   if(!queue){
     queue=new XSearchJobs(()=>{
       const c=clients.get(id)
-      return c&&ownsLease(c)?{...c,keywordSearchV1:c.keywordIngestV2}:undefined
+      return c&&ownsLease(c)&&mayFetch(id)?{...c,keywordSearchV1:c.keywordIngestV2}:undefined
     },Date.now,{created:job=>createKeywordRun(job,id),captured:storeKeywordHits,failed:(job,error)=>immediate(()=>{const run=keywordRun(job.id);if(run)closeKeywordRun(run.runId,error);})})
     searches.set(id,queue)
   }
@@ -2518,11 +2576,18 @@ app.route('/api/x-search',searchApi);
 
 app.post('/api/authors/:handle/refresh',async(c)=>{
   const authorHandle=normalizeAuthorHandle(c.req.param('handle'));if(!authorHandle)return c.json({error:'作者标识无效'},400);
+  const body=await c.req.json().catch(()=>null)
   const beforeId=c.req.query('beforeId')??null
-  if(beforeId!==null&&(!/^[1-9]\d{0,24}$/.test(beforeId)||!db.prepare('SELECT 1 FROM posts WHERE x_post_id=? AND author_handle=? COLLATE NOCASE').get(beforeId,authorHandle)))return c.json({error:'请刷新作者页后重试'},400)
+  const userId=c.req.query('userId')??body?.userId
+  const identity=xIdentity(userId,authorHandle)
+  if(userId&&!identity)return c.json({error:'作者身份无效，请刷新'},400)
+  const handle=identity?.handle||authorHandle
+  if(beforeId!==null&&(!/^[1-9]\d{0,24}$/.test(beforeId)||!db.prepare(`SELECT 1 FROM posts WHERE platform='x' AND x_post_id=? AND
+      (x_author_id=? OR ((x_author_id IS NULL OR ? IS NULL) AND author_handle=? COLLATE NOCASE))`).get(beforeId,userId??null,userId??null,handle)))
+    return c.json({error:'请刷新作者页后重试'},400)
   let iid:number
-  try{iid=chooseInstance(beforeId?'fetch_author_history':'fetch_author',c.req.query('collectorInstanceId')??(await c.req.json().catch(()=>null))?.collectorInstanceId)}catch(e){return c.json({error:(e as Error).message},409)}
-  const result=requestAuthorFetch(authorHandle,iid,beforeId);return c.json(result,result.status==='queue_full'?429:result.status==='busy'?409:200);
+  try{iid=chooseInstance(beforeId?'fetch_author_history':'fetch_author',c.req.query('collectorInstanceId')??body?.collectorInstanceId)}catch(e){return c.json({error:(e as Error).message},409)}
+  const result=requestAuthorFetch(handle,iid,beforeId,identity?.userId);return c.json(result,result.status==='queue_full'?429:result.status==='busy'?409:200);
 });
 
 app.get('/api/posts/x/:xPostId/resolve',(c)=>{
@@ -2542,10 +2607,11 @@ app.post('/api/posts/x/:xPostId/resolve',async(c)=>{
 function readPostTranslation(id:number) {
   const row=db.prepare(`SELECT x_post_id AS xPostId,post_translation AS postTranslation,body_rich_json AS bodyRichJson,
     CASE WHEN json_valid(feature) THEN json_extract(feature,'$.translationOffset') END AS translationOffset,
-    translation_status AS status,translation_error AS error FROM posts WHERE id=?`).get(id);
+    CASE WHEN post_translation IS NOT NULL THEN COALESCE(CASE WHEN json_valid(feature) THEN json_extract(feature,'$.translationTarget') END,'zh') END AS translationTarget,
+    translation_status AS status,translation_error AS error,translation_skip_reason AS reason FROM posts WHERE id=?`).get(id);
   if(!row)return null;
-  const view=translationView({xPostId:row.xPostId,bodyRichJson:row.bodyRichJson,postTranslation:row.postTranslation,translationOffset:row.translationOffset});
-  return {xPostId:row.xPostId,status:row.status,error:row.error,translation:view.postTranslation??row.postTranslation,translationCursor:view.translationCursor};
+  const view=translationView({xPostId:row.xPostId,bodyRichJson:row.bodyRichJson,postTranslation:row.postTranslation,translationOffset:row.translationOffset,translationTarget:row.translationTarget});
+  return {xPostId:row.xPostId,status:row.status,error:row.error,reason:row.reason,translationTarget:row.translationTarget,translation:view.postTranslation??row.postTranslation,translationCursor:view.translationCursor};
 }
 
 app.get('/api/posts/:id/translation',c=>{
@@ -2553,7 +2619,7 @@ app.get('/api/posts/:id/translation',c=>{
   const id=Number(c.req.param('id'));
   if(!Number.isSafeInteger(id)||id<1)return c.json({error:'帖子 ID 无效'},400);
   const item=readPostTranslation(id);
-  if(item && (item.status==='queued'||item.status==='translating'))return c.json({xPostId:item.xPostId,status:item.status});
+  if(item && !item.translation && (item.status==='queued'||item.status==='translating'))return c.json({xPostId:item.xPostId,status:item.status});
   return item?c.json(item):c.json({error:'帖子不存在'},404);
 });
 
@@ -2565,7 +2631,7 @@ app.post('/api/posts/:id/translate/continue',c=>{
     const current=readPostTranslation(id);
     if(!current)return c.json({error:'帖子不存在'},404);
     if(isYouTubePost(current.xPostId))return c.json({error:'YouTube 视频不支持帖子翻译'},400);
-    if(current.translationCursor!==cursor)return c.json(current,409);
+    if(current.translationCursor!==cursor || current.translationTarget!==getTranslationLanguage())return c.json(current,409);
     if(current.status==='queued'||current.status==='translating')return c.json(current,202);
     if(!models.status('translation').configured)return c.json({error:'Server 的帖子翻译模型尚未配置'},503);
     const unavailable=postAiWorker.manualError();
@@ -2583,7 +2649,9 @@ app.post('/api/posts/:id/translate',(c)=>{
   const id=Number(c.req.param('id'));if(!Number.isInteger(id)||id<1)return c.json({error:'帖子 ID 无效'},400);
   const row=db.prepare('SELECT x_post_id AS key FROM posts WHERE id=?').get(id);
   if(isYouTubePost(row?.key))return c.json({error:'YouTube 视频不支持帖子翻译'},400);
-  try{return c.json(requestPostTranslation(id));}catch(error){const message=error instanceof Error?error.message:String(error);return c.json({error:message},message==='帖子不存在'?404:400);}
+  const retranslate=c.req.query('retranslate')==='1';
+  if((retranslate || c.req.query('target')!==undefined) && c.req.query('target')!==getTranslationLanguage())return c.json({error:'翻译语言已改变，请重新确认'},409);
+  try{return c.json(requestPostTranslation(id,retranslate));}catch(error){const message=error instanceof Error?error.message:String(error);return c.json({error:message},message==='帖子不存在'?404:400);}
 });
 
 app.get('/api/posts/:id/ai-conversation',(c)=>{
@@ -2825,7 +2893,7 @@ app.get('/api/sources',(c)=>{
 // Only the settings screen needs paused subscriptions. X collector snapshots stay X-only.
 app.get('/api/blocked-authors', (c) => {
   const all = c.req.query('scope') === 'all';
-  const authors = blockedAuthors(all);
+  const authors = blockedAuthors(all && c.req.query('avatars') !== '0');
   if (!all) return c.json({ authors });
   return c.json({ authors, subscriptions: platform.paused() });
 });
@@ -2834,7 +2902,7 @@ app.post('/api/blocked-authors',async(c)=>{
   const authorHandle=typeof input.authorHandle==='string'?input.authorHandle:typeof input.handle==='string'?input.handle:'';
   const authorName=typeof input.authorName==='string'?input.authorName:null;
   try{
-    const result=immediate(()=>{const blocked=blockAuthor(authorHandle,authorName);bumpSettingsRevision();return blocked;});
+    const result=immediate(()=>{const blocked=blockAuthor(authorHandle,authorName,input.userId);bumpSettingsRevision();return blocked;});
     broadcastSettings();
     return c.json(result,201);
   }catch(error){return c.json({error:error instanceof Error?error.message:'屏蔽作者失败'},400);}
@@ -2842,7 +2910,7 @@ app.post('/api/blocked-authors',async(c)=>{
 app.delete('/api/blocked-authors',(c)=>{
   const handle=c.req.query('handle')||c.req.query('authorHandle')||'';
   try{
-    const result=immediate(()=>{const unblocked=unblockAuthor(handle);if(unblocked.deleted)bumpSettingsRevision();return unblocked;});
+    const result=immediate(()=>{const unblocked=unblockAuthor(handle,c.req.query('userId'));if(unblocked.deleted)bumpSettingsRevision();return unblocked;});
     if(result.deleted)broadcastSettings();
     return c.json(result);
   }catch(error){return c.json({error:error instanceof Error?error.message:'取消屏蔽失败'},400);}
@@ -2983,7 +3051,7 @@ function resumeJobs(client:SocketClient){
 function ownsTask(m:Machine,type:'post'|'author',target:unknown,runId:unknown){
   if(typeof target!=='string')return false
   const row=type==='post'?db.prepare('SELECT collector_instance_id AS iid,run_id AS run,status FROM post_fetch_jobs WHERE x_post_id=?').get(target):
-    db.prepare('SELECT collector_instance_id AS iid,run_id AS run,status,before_id FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE').get(normalizeAuthorHandle(target)||'')
+    db.prepare('SELECT collector_instance_id AS iid,run_id AS run,status,before_id FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE AND status IN (\'queued\',\'fetching\')').get(normalizeAuthorHandle(target)||'')
   return !!row&&Number(row.iid??1)===m.instanceId&&Number(runId)===row.run&&['queued','fetching'].includes(String(row.status))
 }
 const apiSchedule=createApiSchedule({
@@ -2995,6 +3063,7 @@ const apiSchedule=createApiSchedule({
   }
 })
 app.route('/api/collector-instances',instanceRoutes(()=>{platform.prune();bumpSettingsRevision();broadcastSettings()},stopApiSource))
+app.route('/api/x-authors',authorDirectory())
 app.route('/api/collector-instances',bindingRoutes(port,resumeJobs))
 app.get('/oauth/x/callback',c=>{c.header('Cache-Control','no-store');return c.html(callbackPage)})
 app.get('/api/v1/collector/control',async(c)=>{
@@ -3010,11 +3079,15 @@ app.get('/api/v1/collector/control',async(c)=>{
     onMessage(event,ws){
       const message=json<Record<string,unknown>>(String(event.data),{}),current=clients.get(instanceId)
       if(!current||current.leaseToken!==leaseToken||!ownsLease(current)){ws.close(4001,'lease expired');return}
+      if(kind==='x-api'&&message.type==='api.limit'){
+        applyGate(instanceId,Number(message.status),message.retryAt,Date.now())
+        return
+      }
       if(kind==='x-api'&&String(message.type).startsWith('api.')){
         if(onApiMessage(current,message))resumeJobs(current)
         return
       }
-      if(message.type==='heartbeat'){if(!heartbeat(instanceId,ownerId,leaseToken))ws.close(4001,'lease expired');else ws.send(JSON.stringify({type:'heartbeat.ack',at:Date.now()}));}else if(message.type==='article.fetch.ack'){try{if(clients.get(instanceId)?.leaseToken===leaseToken&&db.prepare('SELECT 1 FROM crawl_runs WHERE run_key=? AND collector_instance_id=?').get(String(message.taskId),instanceId))articleRefreshJobs.ack({...message,ownerId});}catch{/* Stale article acknowledgements never mutate post jobs. */}}else if(message.type==='post.fetch.ack'&&typeof message.xPostId==='string'&&/^\d{1,30}$/.test(message.xPostId)){if(!ownsTask(current,'post',message.xPostId,message.runId))return;const state=message.state==='queued'?'queued':'fetching';const stamp=nowIso();const job=db.prepare(`SELECT j.run_id AS runId,r.trigger_type AS triggerType FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id WHERE j.x_post_id=?`).get(message.xPostId) as {runId:number|null;triggerType:string|null}|undefined;if(job?.triggerType==='on_demand_article')return;db.prepare(`UPDATE post_fetch_jobs SET status=?,updated_at=?,last_error=NULL WHERE x_post_id=? AND status IN ('queued','fetching')`).run(state,stamp,message.xPostId);if(job?.runId&&job.triggerType==='on_demand_context')db.prepare(`UPDATE crawl_run_sources SET status=?,started_at=CASE WHEN ?='running' THEN COALESCE(started_at,?) ELSE started_at END WHERE run_id=? AND status IN ('queued','running')`).run(state==='fetching'?'running':'queued',state==='fetching'?'running':'queued',stamp,job.runId);}else if(message.type==='author.fetch.ack'&&typeof message.authorHandle==='string'){const authorHandle=normalizeAuthorHandle(message.authorHandle);if(authorHandle){if(!ownsTask(current,'author',authorHandle,message.runId))return;const state=message.state==='queued'?'queued':'fetching';const stamp=nowIso();const job=db.prepare(`SELECT run_id AS runId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE`).get(authorHandle) as {runId:number|null}|undefined;const changed=db.prepare(`UPDATE author_fetch_jobs SET status=?,updated_at=?,last_error=NULL WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching')`).run(state,stamp,authorHandle);if(changed.changes&&job?.runId)db.prepare(`UPDATE crawl_run_sources SET status=?,started_at=CASE WHEN ?='running' THEN COALESCE(started_at,?) ELSE started_at END WHERE run_id=? AND status IN ('queued','running')`).run(state==='fetching'?'running':'queued',state==='fetching'?'running':'queued',stamp,job.runId);}}else if(message.type==='lease.release'){releaseLease(ownerId,leaseToken);ws.close(1000,'released');}},
+      if(message.type==='heartbeat'){if(!heartbeat(instanceId,ownerId,leaseToken))ws.close(4001,'lease expired');else ws.send(JSON.stringify({type:'heartbeat.ack',at:Date.now()}));}else if(message.type==='article.fetch.ack'){try{if(clients.get(instanceId)?.leaseToken===leaseToken&&db.prepare('SELECT 1 FROM crawl_runs WHERE run_key=? AND collector_instance_id=?').get(String(message.taskId),instanceId))articleRefreshJobs.ack({...message,ownerId});}catch{/* Stale article acknowledgements never mutate post jobs. */}}else if(message.type==='post.fetch.ack'&&typeof message.xPostId==='string'&&/^\d{1,30}$/.test(message.xPostId)){if(!ownsTask(current,'post',message.xPostId,message.runId))return;const state=message.state==='queued'?'queued':'fetching';const stamp=nowIso();const job=db.prepare(`SELECT j.run_id AS runId,r.trigger_type AS triggerType FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id WHERE j.x_post_id=?`).get(message.xPostId) as {runId:number|null;triggerType:string|null}|undefined;if(job?.triggerType==='on_demand_article')return;db.prepare(`UPDATE post_fetch_jobs SET status=?,updated_at=?,last_error=NULL WHERE x_post_id=? AND status IN ('queued','fetching')`).run(state,stamp,message.xPostId);if(job?.runId&&job.triggerType==='on_demand_context')db.prepare(`UPDATE crawl_run_sources SET status=?,started_at=CASE WHEN ?='running' THEN COALESCE(started_at,?) ELSE started_at END WHERE run_id=? AND status IN ('queued','running')`).run(state==='fetching'?'running':'queued',state==='fetching'?'running':'queued',stamp,job.runId);}else if(message.type==='author.fetch.ack'&&typeof message.authorHandle==='string'){const authorHandle=normalizeAuthorHandle(message.authorHandle);if(authorHandle){if(!ownsTask(current,'author',authorHandle,message.runId))return;const state=message.state==='queued'?'queued':'fetching';const stamp=nowIso();const job=db.prepare(`SELECT run_id AS runId FROM author_fetch_jobs WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching')`).get(authorHandle) as {runId:number|null}|undefined;const changed=db.prepare(`UPDATE author_fetch_jobs SET status=?,updated_at=?,last_error=NULL WHERE author_handle=? COLLATE NOCASE AND status IN ('queued','fetching')`).run(state,stamp,authorHandle);if(changed.changes&&job?.runId)db.prepare(`UPDATE crawl_run_sources SET status=?,started_at=CASE WHEN ?='running' THEN COALESCE(started_at,?) ELSE started_at END WHERE run_id=? AND status IN ('queued','running')`).run(state==='fetching'?'running':'queued',state==='fetching'?'running':'queued',stamp,job.runId);}}else if(message.type==='lease.release'){releaseLease(ownerId,leaseToken);ws.close(1000,'released');}},
     onClose(){const client=clients.get(instanceId);if(client?.leaseToken===leaseToken)clients.delete(instanceId);},
     onError(){const client=clients.get(instanceId);if(client?.leaseToken===leaseToken)clients.delete(instanceId);},
   }));
@@ -3040,7 +3113,7 @@ app.post('/api/v1/collector',async(c,next)=>{
     const act=String(input.action)
     if(!ownsLease(auth))return c.json({error:'collector lease invalid'},401)
     if(auth.kind==='x-api'&&!auth.ready&&act!=='article.fail'&&act!=='apiFailure'&&!(act==='apiPage'&&input.recoveryStatus===401))return c.json({error:'X 账号未授权'},409)
-    if(['apiPlan','apiPage','apiFailure'].includes(act)){
+    if(['apiPlan','apiCheck','apiPage','apiFailure'].includes(act)){
       if(auth.kind!=='x-api')return c.json({error:'采集器类型无效'},403)
       if(act==='apiPlan'&&!mayCollect(auth.instanceId))return c.json({sources:[]})
       return c.json(apiSchedule(auth,input))
@@ -3059,7 +3132,7 @@ app.post('/api/v1/collector',async(c,next)=>{
       result={accepted:true};break;
     }
     case'ingestAuthorPosts':result=diagnosticPhase('collector.author.transaction',()=>ingestAuthorPosts({...input,apiEmpty:auth.kind==='x-api'&&Array.isArray(input.observations)&&!input.observations.length},auth.instanceId));break;
-    case'failAuthorFetch':{const authorHandle=typeof input.authorHandle==='string'?normalizeAuthorHandle(input.authorHandle):null;if(!authorHandle)throw new Error('作者标识无效');const error=typeof input.error==='string'?truncateUnicode(input.error,1000).value:'作者时间线抓取失败';result=failAuthorFetch(authorHandle,error);break;}
+    case'failAuthorFetch':{const authorHandle=typeof input.authorHandle==='string'?normalizeAuthorHandle(input.authorHandle):null;if(!authorHandle)throw new Error('作者标识无效');const error=typeof input.error==='string'?truncateUnicode(input.error,1000).value:'作者时间线抓取失败';result=failAuthorFetch(authorHandle,error,asInt(input.runId));break;}
     case'failContextPost':{
       const xPostId=typeof input.xPostId==='string'&&/^\d{1,30}$/.test(input.xPostId)?input.xPostId:null;if(!xPostId)throw new Error('X 帖子 ID 无效');
       const error=typeof input.error==='string'?truncateUnicode(input.error,1000).value:'帖子线程抓取失败';

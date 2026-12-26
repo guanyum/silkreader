@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { Dialog } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
 import { ArrowUp, ChevronDown, ChevronRight, ChevronUp, CircleSlash, Repeat, Repeat1, RotateCwSquare, Volume2, VolumeX, X } from 'lucide-react';
@@ -32,16 +33,16 @@ function VideoTitle({title, tags, mode}: {title: string; tags: string; mode: Vid
 }
 
 function AutoQualityNotice({quality, frame}: {quality: XVideoQuality; frame: HTMLElement | null}) {
-  const target = quality === 'default' ? '默认的 360p' : '你设置的「' + xVideoQualityLabels[quality] + '」';
+  const target = quality === 'default' ? t('默认的 360p') : t('你设置的「') + t(xVideoQualityLabels[quality]) + '」';
   return <Popover.Root>
-    <Popover.Trigger className="silk-film-auto" aria-label="自动画质，查看说明">
-      <span className="silk-film-badge">自动画质</span>
+    <Popover.Trigger className="silk-film-auto" aria-label={t('自动画质，查看说明')}>
+      <span className="silk-film-badge">{t('自动画质')}</span>
     </Popover.Trigger>
     <Popover.Portal container={frame}>
       <Popover.Positioner disableAnchorTracking className="silk-quality-position"
         style={{position:'absolute', top:'50%', left:'50%', transform:'translate(-50%, -50%)'}}>
-        <Popover.Popup className="silk-quality-note" aria-label="自动画质说明" data-post-swipe-ignore>
-          浏览器正在自动选择画质。{target}对这条视频不生效。
+        <Popover.Popup className="silk-quality-note" aria-label={t('自动画质说明')} data-post-swipe-ignore>
+          {t('浏览器正在自动选择画质。')}{target}{t('对这条视频不生效。')}
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
@@ -61,17 +62,17 @@ function LoopPicker({value, choose, open, setOpen}: {
   const {label, icon: Icon} = loopChoices[value];
   return <div className="silk-loop-anchor" ref={anchor}>
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className="silk-loop-trigger" aria-label={`循环播放，当前为${label}`} title={`循环播放，当前为${label}`}>
+      <Popover.Trigger className="silk-loop-trigger" aria-label={`${t('循环播放，当前为')}${t(label)}`} title={`${t('循环播放，当前为')}${t(label)}`}>
         <Icon size={21} strokeWidth={1.8} aria-hidden="true"/>
       </Popover.Trigger>
       <Popover.Portal container={anchor}>
         <Popover.Positioner className="silk-loop-position" disableAnchorTracking
           style={{position: 'absolute', top: 48, left: 'var(--loop-left, -33px)', transform: 'none'}}>
-          <Popover.Popup className="silk-loop-menu" aria-label="循环播放" data-post-swipe-ignore
+          <Popover.Popup className="silk-loop-menu" aria-label={t('循环播放')} data-post-swipe-ignore
             onKeyDown={event => { if (event.key.startsWith('Arrow')) event.stopPropagation(); }}>
             {(['none','all','one'] as const).map(mode =>
               <button key={mode} type="button" aria-pressed={mode === value}
-                onClick={() => { choose(mode); setOpen(false); }}>{loopChoices[mode].label}</button>)}
+                onClick={() => { choose(mode); setOpen(false); }}>{t(loopChoices[mode].label)}</button>)}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -171,7 +172,7 @@ export function VideoOverlay({miniPlayerSide, active, playback, xVideoQuality, o
       <span className="truncate">{entry.author}</span>
     </>;
     if (!handle) return <span className="silk-film-author">{name}</span>;
-    return <button type="button" className="silk-film-author" aria-label={`查看 ${entry.author} 的主页`}
+    return <button type="button" className="silk-film-author" aria-label={`${t('查看')} ${entry.author} ${t('的主页')}`}
       onClick={() => {
         playback.index = index;
         session.focus(null);
@@ -253,9 +254,9 @@ export function VideoOverlay({miniPlayerSide, active, playback, xVideoQuality, o
           </div>
           {showFooter && <div className="silk-film-next" data-end={last}>
             {issue ? <div role="alert" className="truncate text-xs">{issue}</div> :
-             following ? <button type="button" onClick={()=>move(1)}><ArrowUp size={13}/> <span className="truncate">下一条 · {following.post.author}{following.duration ? ' · ' + formatYouTubeDuration(following.duration) : ''}</span></button>
-              : status === 'error' ? <button type="button" onClick={()=>setStatus('more')}>下一条加载失败，点此重试</button>
-              : last ? <span role="status">没有更多视频了</span> : null}
+             following ? <button type="button" onClick={()=>move(1)}><ArrowUp size={13}/> <span className="truncate">{t('下一条 ·')} {following.post.author}{following.duration ? ' · ' + formatYouTubeDuration(following.duration) : ''}</span></button>
+              : status === 'error' ? <button type="button" onClick={()=>setStatus('more')}>{t('下一条加载失败，点此重试')}</button>
+              : last ? <span role="status">{t('没有更多视频了')}</span> : null}
           </div>}
         </div>}
       </ClipPlayer>
@@ -276,14 +277,14 @@ export function VideoOverlay({miniPlayerSide, active, playback, xVideoQuality, o
             event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1);
           }
         }}>
-        <Dialog.Title className="sr-only">视频播放</Dialog.Title>
+        <Dialog.Title className="sr-only">{t('视频播放')}</Dialog.Title>
         <div className="silk-film-frame">
-          <button type="button" className="silk-dismiss" inert={controls.hidden} aria-label={detail?'返回视频':clip.youtube?'关闭播放器':'收起播放器'} onClick={close}>
+          <button type="button" className="silk-dismiss" inert={controls.hidden} aria-label={detail?t('返回视频'):clip.youtube?t('关闭播放器'):t('收起播放器')} onClick={close}>
             {!detail && !clip.youtube ? <ChevronDown size={22}/> : <X size={20}/>}</button>
           {active && !detail && <div className="silk-film-tools" inert={controls.hidden}>
-            <div className="silk-film-layout" role="group" aria-label="播放器版式">
+            <div className="silk-film-layout" role="group" aria-label={t('播放器版式')}>
               {(['regular', 'portrait', 'landscape'] as const).map(mode => <button key={mode} type="button"
-                aria-label={mode === 'portrait' ? '竖版播放器' : mode === 'landscape' ? '横版播放器' : '普通播放器'} aria-pressed={layout === mode}
+                aria-label={mode === 'portrait' ? t('竖版播放器') : mode === 'landscape' ? t('横版播放器') : t('普通播放器')} aria-pressed={layout === mode}
                 onClick={() => {
                   if (!locked() && mode !== layout) setLayouts(playback.setLayout(clip, mode));
                 }}>
@@ -297,7 +298,7 @@ export function VideoOverlay({miniPlayerSide, active, playback, xVideoQuality, o
               session.setLoop(mode);
               setLoop(mode);
             }}/>
-            {paired && <button type="button" className="silk-loop-trigger" aria-label={muted?'开启声音':'静音'}
+            {paired && <button type="button" className="silk-loop-trigger" aria-label={muted?t('开启声音'):t('静音')}
               onClick={() => {
                 paired.audio.muted = session.muted = !paired.audio.muted;
                 notifyListening();
@@ -311,11 +312,11 @@ export function VideoOverlay({miniPlayerSide, active, playback, xVideoQuality, o
             <h2>{author(post)}</h2><small>{post.fullTime} · {label(clip)}</small>
             <p>{post.text}</p>{post.translation && <p>{post.translation}</p>}
             {post.quote && <blockquote>{post.quote.author}<p>{post.quote.text}</p></blockquote>}
-            {post.sourceUrl && <a href={post.sourceUrl} target="_blank" rel="noreferrer">打开原帖 ↗</a>}
+            {post.sourceUrl && <a href={post.sourceUrl} target="_blank" rel="noreferrer">{t('打开原帖 ↗')}</a>}
           </div>}
           {!detail && <div className="silk-film-nav">
-            <button disabled={!previous} aria-label="上一条视频" onClick={()=>move(-1)}><ChevronUp/></button>
-            <button disabled={!next} aria-label="下一条视频" onClick={()=>move(1)}><ChevronDown/></button>
+            <button disabled={!previous} aria-label={t('上一条视频')} onClick={()=>move(-1)}><ChevronUp/></button>
+            <button disabled={!next} aria-label={t('下一条视频')} onClick={()=>move(1)}><ChevronDown/></button>
           </div>}
         </div>
       </Dialog.Popup>

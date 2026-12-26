@@ -1,9 +1,10 @@
+import { t, locale } from '../i18n.ts';
 import { SettingsListHeader } from './settings-list-header';
 import { SettingsPageHeader } from './settings-management';
 import { PodcastLogin } from './podcast-login';
 import { SourceAvatar, sourceAuthorKey } from './source-avatar';
 import { parsePodcast } from '../../../shared/xiaoyuzhou';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronRight, ChevronDown, ChevronUp, Search, X, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -51,7 +52,7 @@ type Channel = {
   lastError: string | null;
 };
 type ChannelList = {
-  account?: { count: number; connected: boolean; failed: boolean; status?: string };
+  account?: { connected: boolean; failed: boolean; status?: string };
   configured: boolean;
   sources: Channel[];
 };
@@ -62,9 +63,9 @@ const youtubeEndpoint = '/api/youtube-sources';
 
 function status(channel: Channel) {
   if (channel.lastError) return channel.lastError;
-  if (!channel.enabled) return '已暂停';
-  if (!channel.lastCheckAt) return '等待首次采集';
-  return `上次检查 ${new Date(channel.lastCheckAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  if (!channel.enabled) return t('已暂停');
+  if (!channel.lastCheckAt) return t('等待首次采集');
+  return `${t('上次检查')} ${new Date(channel.lastCheckAt).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`;
 }
 
 async function request<T>(path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
@@ -75,8 +76,8 @@ async function request<T>(path: string, method = 'GET', body?: object, signal?: 
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new SubscriptionError(result?.error || `服务器返回错误（${response.status}）`);
-  if (!result) throw new SubscriptionError('没有收到有效的服务器响应');
+  if (!response.ok) throw new SubscriptionError(result?.error || `${t('服务器返回错误（')}${response.status}）`);
+  if (!result) throw new SubscriptionError(t('没有收到有效的服务器响应'));
   return result as T;
 }
 
@@ -130,9 +131,9 @@ function RecentTitles({ channel, podcast, instanceId }: { channel: Channel; podc
   return (
     <ul className="my-3 ml-5 space-y-2 border-l-2 border-primary/20 pl-6 text-sm leading-5">
       {lookup.failed ? (
-        <li><button className="text-primary" onClick={lookup.retry}>视频标题读取失败，点击重试</button></li>
+        <li><button className="text-primary" onClick={lookup.retry}>{t('视频标题读取失败，点击重试')}</button></li>
       ) : !titles ? (
-        <li className="text-muted-foreground">正在读取视频标题…</li>
+        <li className="text-muted-foreground">{t('正在读取视频标题…')}</li>
       ) : titles.length ? (
         titles.map((title, index) => (
           <li
@@ -143,7 +144,7 @@ function RecentTitles({ channel, podcast, instanceId }: { channel: Channel; podc
           </li>
         ))
       ) : (
-        <li className="text-muted-foreground">暂无{podcast ? '单集' : '视频'}</li>
+        <li className="text-muted-foreground">{t('暂无')}{podcast ? t('单集') : t('视频')}</li>
       )}
     </ul>
   );
@@ -169,10 +170,10 @@ export function YouTubeSourcesSetting({
   onPage?: (page: ChannelPage) => void;
   onOpenAuthor?: (key: string) => void;
 }) {
-  const platform = podcast ? '小宇宙' : 'YouTube';
-  const itemLabel = podcast ? '节目' : '频道';
-  const categoryTitle = podcast ? '节目分类' : '频道分类';
-  const itemContent = podcast ? '单集' : '视频';
+  const platform = podcast ? t('小宇宙') : 'YouTube';
+  const itemLabel = podcast ? t('节目') : t('频道');
+  const categoryTitle = podcast ? t('节目分类') : t('频道分类');
+  const itemContent = podcast ? t('单集') : t('视频');
   const endpoint = podcast ? '/api/podcast-sources' : youtubeEndpoint;
   const prefix = (podcast ? 'podcast' : 'youtube') + (instanceId ?? '') + '.';
   const [filter, setFilter] = useSettingsField<'pending' | 'all' | 'configured'>(memory, prefix+'filter', page ?? (podcast ? 'all' : 'pending'));
@@ -203,7 +204,7 @@ export function YouTubeSourcesSetting({
     const current = ++generation.current;
     try {
       const value = await request<ChannelList>(scoped(podcast ? endpoint : endpoint + '?summary=1', instanceId));
-      if (!Array.isArray(value.sources)) throw new SubscriptionError('订阅列表无效');
+      if (!Array.isArray(value.sources)) throw new SubscriptionError(t('订阅列表无效'));
       if (current === generation.current && !serial.current) {
         setState(value);
         // A refresh may confirm an interrupted write. Keep every other draft intact.
@@ -216,7 +217,7 @@ export function YouTubeSourcesSetting({
       }
     } catch {
       if (current === generation.current && !serial.current)
-        setError('暂时无法读取' + platform + itemLabel + '。');
+        setError(t('暂时无法读取') + platform + itemLabel + '。');
     }
   }
   useEffect(() => {
@@ -225,7 +226,7 @@ export function YouTubeSourcesSetting({
       if (document.visibilityState === 'visible' && !serial.current) void load();
     };
     const timer = setInterval(refresh, 30_000);
-    // The account summary stays mounted behind the instance dialog.
+    // Refresh authorization feedback after leaving instance management.
     if (!podcast) {
       window.addEventListener('silk-collectors', refresh);
       window.addEventListener('focus', refresh);
@@ -255,7 +256,7 @@ export function YouTubeSourcesSetting({
       window.dispatchEvent(new Event(podcast ? 'podcast-sources-changed' : 'youtube-sources-changed'));
     } catch (error) {
       report(error instanceof SubscriptionError ? error.message
-        : error instanceof Error && error.name === 'TimeoutError' ? '请求超时，请检查网络' : '网络连接中断，请稍后重试');
+        : error instanceof Error && error.name === 'TimeoutError' ? t('请求超时，请检查网络') : t('网络连接中断，请稍后重试'));
     } finally {
       serial.current = false;
       setBusy(false);
@@ -278,11 +279,11 @@ export function YouTubeSourcesSetting({
         : null
       : parseYouTubeChannel(candidate);
     if (!parsed) {
-      setDialogError(podcast ? '请输入小宇宙节目链接。' : '请输入 YouTube 频道链接或 @handle。');
+      setDialogError(podcast ? t('请输入小宇宙节目链接。') : t('请输入 YouTube 频道链接或 @handle。'));
       return;
     }
     if ((!podcast || category !== '') && !categories.includes(category)) {
-      setDialogError('请选择默认分类。');
+      setDialogError(t('请选择默认分类。'));
       return;
     }
     setDialogError('');
@@ -335,14 +336,14 @@ export function YouTubeSourcesSetting({
   }
   function editStatus(channel: Channel) {
     return edits.filter(edit => edit.id === channel.id).map(edit => {
-      const field = 'category' in edit.patch ? '分类' : '采集开关';
+      const field = 'category' in edit.patch ? t('分类') : t('采集开关');
       return edit.error ? (
         <div key={field} role="alert" className="mt-2 flex flex-wrap items-center gap-1 text-xs text-destructive">
-          <span className="min-w-0 break-words">{field}未保存，{edit.error}</span>
-          <Button type="button" variant="outline" size="xs" disabled={busy} onClick={() => change(channel, edit.patch)}>重试</Button>
-          <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={() => discard(edit)}>放弃</Button>
+          <span className="min-w-0 break-words">{field}{t('未保存，')}{edit.error}</span>
+          <Button type="button" variant="outline" size="xs" disabled={busy} onClick={() => change(channel, edit.patch)}>{t('重试')}</Button>
+          <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={() => discard(edit)}>{t('放弃')}</Button>
         </div>
-      ) : <p key={field} role="status" className="mt-2 text-xs text-muted-foreground">正在保存{field}…</p>;
+      ) : <p key={field} role="status" className="mt-2 text-xs text-muted-foreground">{t('正在保存')}{field}…</p>;
     });
   }
   function select(channel: Channel) {
@@ -351,10 +352,9 @@ export function YouTubeSourcesSetting({
       <SourceCategorySelect
         id={(podcast ? 'podcast' : 'youtube') + '-category-' + channel.id}
         sourceName={channel.name}
-        required={!podcast}
         podcast={podcast}
         categories={categories}
-        value={draft && 'category' in draft ? draft.category : channel.category}
+        value={draft && 'category' in draft ? draft.category : channel.category ?? ''}
         disabled={busy}
         onChange={(value) => change(channel, { category: value })}
       />
@@ -367,7 +367,7 @@ export function YouTubeSourcesSetting({
       <Switch
         checked={enabled}
         disabled={busy}
-        aria-label={`${enabled ? '暂停' : '启用'} ${channel.name}`}
+        aria-label={`${enabled ? t('暂停') : t('启用')} ${channel.name}`}
         onCheckedChange={(enabled) => change(channel, { enabled })}
       />
     );
@@ -376,7 +376,7 @@ export function YouTubeSourcesSetting({
     <div role="alert" className="my-3 flex items-center gap-2 text-sm text-destructive">
       {error}
       <Button onClick={() => void load()} variant="ghost" size="sm">
-        重新读取
+        {t('重新读取')}
       </Button>
     </div>
   );
@@ -397,8 +397,12 @@ export function YouTubeSourcesSetting({
     return (
       <section className="settings-ui mx-auto min-h-screen max-w-2xl bg-card" aria-label={categoryTitle}>
         <div className="sticky top-0 z-10 bg-card">
-          <SettingsPageHeader title={categoryTitle} back={() => onPage?.(null)} />
-          {podcast && <p className="settings-gutter pt-3 text-xs leading-5 text-muted-foreground">AI 优先为每集分类，失败时才使用默认分类。</p>}
+          <SettingsPageHeader
+            title={categoryTitle}
+            count={state && (!term || podcast || search.data) ? visible.length : undefined}
+            back={() => onPage?.(null)}
+          />
+          {podcast && <p className="settings-gutter pt-3 text-xs leading-5 text-muted-foreground">{t('AI 优先为每集分类，失败时才使用默认分类。')}</p>}
           <div className="settings-gutter flex flex-wrap items-center gap-1.5 py-3">
             {(
               (podcast ? ['all', 'pending', 'configured'] : ['pending', 'all', 'configured']) as (
@@ -420,20 +424,20 @@ export function YouTubeSourcesSetting({
               >
                 {key === 'pending'
                   ? podcast
-                    ? '未设默认分类'
-                    : '待维护 ' + pending.length
+                    ? t('未设默认分类')
+                    : t('待维护') + ' ' + pending.length
                   : key === 'all'
-                    ? '全部'
+                    ? t('全部')
                     : podcast
-                      ? '已设默认分类'
-                      : '已配置'}
+                      ? t('已设默认分类')
+                      : t('已配置')}
               </button>
             ))}
             <Button
               className="ml-auto"
               size="icon"
               variant="ghost"
-              aria-label={'搜索' + itemLabel}
+              aria-label={t('搜索') + itemLabel}
               onClick={() => {
                 focusSearch.current = !searching;
                 setSearching(!searching);
@@ -447,7 +451,7 @@ export function YouTubeSourcesSetting({
             <div className="settings-gutter pb-3">
               <Input
                 autoFocus={focusSearch.current}
-                placeholder={'搜索' + itemLabel + '或最近' + itemContent}
+                placeholder={t('搜索') + itemLabel + t('或最近') + itemContent}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -460,20 +464,20 @@ export function YouTubeSourcesSetting({
         <div className="settings-gutter space-y-2.5 pb-8">
           {failure}
           {search.failed ? (
-            <Button variant="ghost" onClick={search.retry}>搜索失败，点击重试</Button>
+            <Button variant="ghost" onClick={search.retry}>{t('搜索失败，点击重试')}</Button>
           ) : !visible.length && (
             <p className="py-12 text-center text-sm text-muted-foreground">
               {!state
-                ? '正在读取' + itemLabel + '…'
+                ? t('正在读取') + itemLabel + '…'
                 : term
                   ? !podcast && !search.data
-                    ? '正在搜索频道…'
-                    : '没有匹配的' + itemLabel
+                    ? t('正在搜索频道…')
+                    : t('没有匹配的') + itemLabel
                   : filter === 'pending'
                     ? podcast
-                      ? '没有未设默认分类的节目'
-                      : '没有待维护的频道'
-                    : podcast && filter === 'configured' ? '没有已设默认分类的节目' : '暂无' + itemLabel}
+                      ? t('没有未设默认分类的节目')
+                      : t('没有待维护的频道')
+                    : podcast && filter === 'configured' ? t('没有已设默认分类的节目') : t('暂无') + itemLabel}
             </p>
           )}
           {visible.slice(0, shown).map((channel, i) => {
@@ -482,31 +486,10 @@ export function YouTubeSourcesSetting({
               ?? (!podcast && channel.manual && parseYouTubeChannel(channel.url)?.identifier.startsWith('@')
                 ? 'yt:manual-' + channel.id : null);
             return (
-              <article className="rounded-2xl border border-border p-3" key={channel.id}>
-                <div className="flex items-center gap-2">
-                  {author && onOpenAuthor ? (
-                    <button type="button" className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label={`打开 ${channel.name} 的${itemContent}列表`} onClick={() => {
-                        onOpenAuthor(author);
-                      }}>
-                      <SourceAvatar name={channel.name} url={channel.avatarUrl} />
-                    </button>
-                  ) : <SourceAvatar name={channel.name} url={channel.avatarUrl} />}
-                  <button
-                    type="button"
-                    className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left"
-                    aria-expanded={expandedNow}
-                    onClick={() => setExpanded(expandedNow ? null : channel.id)}
-                  >
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{channel.name}</span>
-                    {expandedNow ? (
-                      <ChevronUp className="size-4 shrink-0" />
-                    ) : (
-                      <ChevronDown className="size-4 shrink-0" />
-                    )}
-                  </button>
-                  <div className="max-w-[43%] shrink-0">{select(channel)}</div>
-                </div>
+              <CategoryRow key={channel.id} name={channel.name} avatarUrl={channel.avatarUrl}
+                open={author && onOpenAuthor ? () => onOpenAuthor(author) : undefined} itemContent={itemContent}
+                expanded={expandedNow} toggle={() => setExpanded(expandedNow ? null : channel.id)}
+                select={select(channel)}>
                 {expandedNow && (
                   <>
                     <RecentTitles channel={channel} podcast={podcast} instanceId={instanceId} />
@@ -514,16 +497,16 @@ export function YouTubeSourcesSetting({
                       <span className="min-w-0 flex-1 truncate">
                         {channel.manual
                           ? channel.account
-                            ? '手动订阅 · 账号订阅'
-                            : '手动订阅'
+                            ? t('手动订阅 · 账号订阅')
+                            : t('手动订阅')
                           : channel.account
-                            ? '账号订阅'
-                            : '已取消订阅'}
+                            ? t('账号订阅')
+                            : t('已取消订阅')}
                       </span>
                       {(channel.manual || channel.account) && (
                         <>
-                          {edits.some(edit => edit.id === channel.id && 'enabled' in edit.patch) && '当前'}
-                          {channel.enabled ? '采集中' : '已暂停'}
+                          {edits.some(edit => edit.id === channel.id && 'enabled' in edit.patch) && t('当前')}
+                          {channel.enabled ? t('采集中') : t('已暂停')}
                           {toggle(channel)}
                         </>
                       )}
@@ -531,12 +514,12 @@ export function YouTubeSourcesSetting({
                   </>
                 )}
                 {editStatus(channel)}
-              </article>
+              </CategoryRow>
             );
           })}
           {shown < visible.length && (
             <Button className="w-full" variant="ghost" onClick={() => setShown(shown + 40)}>
-              加载更多
+              {t('加载更多')}
             </Button>
           )}
         </div>
@@ -549,38 +532,32 @@ export function YouTubeSourcesSetting({
         icon={podcast ? XiaoyuzhouPlatformIcon : YouTubePlatformIcon}
         title={platform}
         titleId={platform + '-sources-heading'}
-        action={'添加' + itemLabel}
+        action={t('添加') + itemLabel}
+        secondaryAction={podcast && state?.configured && !account?.connected &&
+          <PodcastLogin instanceId={instanceId} onConnected={() => void load()} />}
         disabled={busy || !state?.configured || (!podcast && manual.length >= maxManualYouTubeChannels)}
         onAdd={() => setOpen(true)}
       />
       {failure}
+      {account?.failed ? (
+        <p role="alert" className="mb-2 text-sm text-destructive">
+          {podcast
+            ? account.status === 'unavailable' ? t('暂时无法同步') : t('读取失败，请检查账号授权')
+            : account.status === 'reauth' ? t('需要重新授权') : t('账号同步失败')}
+        </p>
+      ) : account?.connected && account.status === 'syncing' ? (
+        <p role="status" className="mb-2 text-sm text-muted-foreground">{t('已连接，正在同步')}</p>
+      ) : null}
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border text-sm">
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <b className="font-medium">账号订阅</b>
-          <span className="text-muted-foreground">
-            {!state
-              ? '读取中…'
-              : account?.failed
-                ? podcast
-                  ? account.status === 'unavailable' ? '暂时无法同步' : '读取失败，请检查账号授权'
-                  : account.status === 'reauth' ? '需要重新授权' : '账号同步失败'
-                : account?.connected
-                  ? account.status === 'syncing'
-                    ? '已连接，正在同步'
-                    : account.count + (podcast ? ' 档节目' : ' 个频道')
-                  : '未连接'}
-          </span>
-          {podcast && state?.configured && !account?.connected && <PodcastLogin instanceId={instanceId} onConnected={() => void load()} />}
-        </div>
         <button
           className="flex w-full items-center gap-2 px-4 py-3 text-left"
           onClick={() => setShowManual(!showManual)}
           aria-expanded={showManual}
         >
-          <b className="flex-1 font-medium">手动订阅</b>
+          <b className="flex-1 font-medium">{t('手动订阅')}</b>
           <span className="text-muted-foreground">
             {manual.length}
-            {podcast ? ' 档节目' : ' / ' + maxManualYouTubeChannels}
+            {podcast ? ' ' + t('档节目') : ' / ' + maxManualYouTubeChannels}
           </span>
           {showManual ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4 text-muted-foreground" />}
         </button>
@@ -609,21 +586,22 @@ export function YouTubeSourcesSetting({
                   size="icon-sm"
                   disabled={busy}
                   onClick={() => { setRemoveError(''); setRemovingId(channel.id); }}
-                  aria-label={'移除 ' + channel.name}
+                  aria-label={t('移除') + ' ' + channel.name}
                 >
                   <Trash2 />
                 </Button>
               </div>
             ))
           ) : (
-            <p className="p-4 text-muted-foreground">还没有手动订阅。</p>
+            <p className="p-4 text-muted-foreground">{t('还没有手动订阅。')}</p>
           ))}
         <button
           className="flex w-full items-center gap-2 px-4 py-3 text-left"
           onClick={() => onPage?.(!podcast && pending.length ? 'pending' : 'all')}
         >
           <b className="flex-1 font-medium">{categoryTitle}</b>
-          {!podcast && pending.length > 0 && <span className="text-destructive">{pending.length} 个待维护</span>}
+          {!podcast && pending.length > 0 && <span className="text-xs text-destructive">{pending.length} {t('个待维护')}</span>}
+          <span className="text-muted-foreground">{state ? channels.length + (podcast ? ' ' + t('档节目') : ' ' + t('个频道')) : '—'}</span>
           <ChevronRight className="size-4 text-muted-foreground" />
         </button>
       </div>
@@ -636,16 +614,16 @@ export function YouTubeSourcesSetting({
         <DialogContent className="settings-ui w-[calc(100%-2rem)] sm:max-w-[420px]">
           <DialogHeader className="text-left">
             <DialogTitle>
-              添加{platform}
+              {t('添加')}{platform}
               {itemLabel}
             </DialogTitle>
             <DialogDescription>
-              {podcast ? '从启用时起追更新集。' : '只收录启用后发布的公开视频。'}
+              {podcast ? t('从启用时起追更新集。') : t('只收录启用后发布的公开视频。')}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={add} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor={platform + '-channel-link'}>{podcast ? '节目链接' : '频道链接或 @handle'}</Label>
+              <Label htmlFor={platform + '-channel-link'}>{podcast ? t('节目链接') : t('频道链接或 @handle')}</Label>
               <Input
                 id={platform + '-channel-link'}
                 placeholder={podcast ? 'https://www.xiaoyuzhoufm.com/podcast/…' : 'https://www.youtube.com/@mkbhd'}
@@ -679,10 +657,10 @@ export function YouTubeSourcesSetting({
             )}
             <DialogFooter>
               <Button type="button" variant="ghost" disabled={busy} onClick={closeAdd}>
-                取消
+                {t('取消')}
               </Button>
               <Button type="submit" disabled={busy || (!podcast && !categories.includes(category))}>
-                {busy ? '添加中…' : dialogError ? '重试添加' : '添加'}
+                {busy ? t('添加中…') : dialogError ? t('重试添加') : t('添加')}
               </Button>
             </DialogFooter>
           </form>
@@ -696,19 +674,19 @@ export function YouTubeSourcesSetting({
       >
         <AlertDialogContent className="settings-ui w-[calc(100%-2rem)] sm:max-w-[420px]">
           <AlertDialogHeader>
-            <AlertDialogTitle>移除这个{itemLabel}？</AlertDialogTitle>
+            <AlertDialogTitle>{t('移除这个')}{itemLabel}？</AlertDialogTitle>
             <AlertDialogDescription aria-live="polite">
               {removing?.account
                 ? removing.enabled
-                  ? '移除手动订阅后仍会通过账号订阅采集。'
-                  : '移除手动订阅后，账号订阅会保留，采集仍处于暂停状态。'
-                : '将停止采集该' + itemLabel + '的新' + itemContent + '。'}
-              已收藏的{itemContent}会保留。
+                  ? t('移除手动订阅后仍会通过账号订阅采集。')
+                  : t('移除手动订阅后，账号订阅会保留，采集仍处于暂停状态。')
+                : t('将停止采集该') + itemLabel + t('的新') + itemContent + '。'}
+              {t('已收藏的')}{itemContent}{t('会保留。')}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {removeError && <p role="alert" className="text-sm text-destructive">移除失败，{removeError}</p>}
+          {removeError && <p role="alert" className="text-sm text-destructive">{t('移除失败，')}{removeError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{t('取消')}</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
               onClick={(event) => {
@@ -725,11 +703,347 @@ export function YouTubeSourcesSetting({
                 );
               }}
             >
-              {busy ? '移除中…' : removeError ? '重试移除' : '确认移除'}
+              {busy ? t('移除中…') : removeError ? t('重试移除') : t('确认移除')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </section>
+  );
+}
+
+
+function CategoryRow({
+  name,
+  detail,
+  itemContent,
+  avatarUrl,
+  open,
+  expanded,
+  toggle,
+  select,
+  children,
+}: {
+  name: string;
+  detail?: string | null;
+  itemContent: string;
+  avatarUrl?: string | null;
+  open?: () => void;
+  expanded: boolean;
+  toggle: () => void;
+  select: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <article className="rounded-2xl border border-border p-3">
+      <div className="flex items-center gap-2">
+        {open ? (
+          <button
+            type="button"
+            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`${t('打开')} ${name} ${t('的')}${itemContent}${t('列表')}`}
+            onClick={open}
+          >
+            <SourceAvatar name={name} url={avatarUrl} />
+          </button>
+        ) : (
+          <SourceAvatar name={name} url={avatarUrl} />
+        )}
+        <button
+          type="button"
+          className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left"
+          aria-expanded={expanded}
+          onClick={toggle}
+        >
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+            {name}
+            {detail && detail !== name && (
+              <span className="block truncate text-xs font-normal text-muted-foreground">{detail}</span>
+            )}
+          </span>
+          {expanded ? <ChevronUp className="size-4 shrink-0" /> : <ChevronDown className="size-4 shrink-0" />}
+        </button>
+        <div className="max-w-[43%] shrink-0">{select}</div>
+      </div>
+      {children}
+    </article>
+  );
+}
+
+type Author = {
+  id: number;
+  userId: string;
+  name: string | null;
+  avatarUrl: string | null;
+  handle: string | null;
+  category: string | null;
+};
+type AuthorResult = { authors: Author[]; total: number; categories: string[]; hasMore: boolean };
+type AuthorDraft = { value: string; error: string };
+const directory = '/api/x-authors';
+
+function RecentPosts({ userId }: { userId: string }) {
+  const lookup = useChannelLookup<{ posts: { id: number; text: string | null; publishedAt: string | null }[] }>(
+    directory + '/' + userId + '/posts',
+    userId,
+  );
+  return (
+    <ul className="my-3 ml-5 space-y-2 border-l-2 border-primary/20 pl-6 text-sm leading-5">
+      {lookup.failed ? (
+        <li>
+          <button className="text-primary" onClick={lookup.retry}>
+            {t('帖子读取失败，点击重试')}
+          </button>
+        </li>
+      ) : !lookup.data ? (
+        <li className="text-muted-foreground">{t('正在读取帖子…')}</li>
+      ) : !lookup.data.posts.length ? (
+        <li className="text-muted-foreground">{t('暂无帖子')}</li>
+      ) : (
+        lookup.data.posts.map((post) => (
+          <li key={post.id} className="line-clamp-3 break-words">
+            {post.text?.trim() || t('媒体帖子')}
+          </li>
+        ))
+      )}
+    </ul>
+  );
+}
+
+export function XAuthorCategories({
+  memory,
+  onOpenAuthor,
+  back,
+}: {
+  memory?: SettingsMemory;
+  onOpenAuthor?: (key: string, userId?: string) => void;
+  back: () => void;
+}) {
+  const [filter, setFilter] = useSettingsField<'all' | 'set' | 'unset'>(memory, 'x.filter', 'all');
+  const [query, setQuery] = useSettingsField(memory, 'x.query', '');
+  const [searching, setSearching] = useSettingsField(memory, 'x.search', false);
+  const [expanded, setExpanded] = useSettingsField<number | null>(memory, 'x.expanded', null);
+  const [pages, setPages] = useSettingsField(memory, 'x.pages', 1);
+  const [drafts, setDrafts] = useSettingsField<Record<string, AuthorDraft>>(memory, 'x.drafts', {});
+  const [result, setResult] = useState<AuthorResult>();
+  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const focus = useRef(false);
+  const path = directory + '?' + new URLSearchParams({ filter, q: query.trim() });
+  const cache = useRef<{ path: string; pages: number; result: AuthorResult } | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const latest = cache.current;
+    const cached = latest?.path === path ? latest : undefined;
+    if (!cached) {
+      setResult(undefined);
+      cache.current = undefined;
+    }
+    setLoading(true);
+    setError('');
+    // Replay only the number of pages previously visible on Back, preserving the anchor and expansion.
+    async function load() {
+      let page = cached?.pages ?? 0;
+      let current = cached?.result;
+      try {
+        while (page < pages && (!current || current.hasMore)) {
+          const after = current?.authors.at(-1)?.id;
+          const batch: AuthorResult = await request<AuthorResult>(
+            path + (after ? '&after=' + after : ''),
+            'GET',
+            undefined,
+            AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+          );
+          if (signal.aborted) return;
+          current = { ...batch, authors: [...(current?.authors ?? []), ...batch.authors] };
+          cache.current = { path, pages: ++page, result: current };
+          setResult(current);
+        }
+      } catch {
+        if (!signal.aborted) setError(t('作者列表读取失败'));
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    const timer = setTimeout(load, query.trim() ? 200 : 0);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [path, pages, retry]);
+  function discard(id: string) {
+    setDrafts((previous) => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+  }
+  async function change(row: Author, value: string) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    const uid = row.userId;
+    setDrafts((old) => ({ ...old, [uid]: { value, error: '' } }));
+    try {
+      await request(directory + '/' + uid, 'PATCH', { category: value || null });
+      discard(uid);
+      const current = cache.current;
+      if (current) {
+        const keep = filter === 'all' || !!value === (filter === 'set');
+        const authors = current.result.authors.flatMap((a) =>
+          a.userId !== uid ? [a] : keep ? [{ ...a, category: value || null }] : [],
+        );
+        current.result = { ...current.result, authors, total: current.result.total + (keep ? 0 : -1) };
+        if (!authors.length && current.result.hasMore) {
+          cache.current = undefined;
+          setRetry((v) => v + 1);
+        }
+        setResult(current.result);
+      }
+    } catch (cause) {
+      const error = cause instanceof SubscriptionError ? cause.message : t('请检查网络后重试');
+      setDrafts((old) => ({ ...old, [uid]: { value, error } }));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+  function reset() {
+    setExpanded(null);
+    setPages(1);
+  }
+  return (
+    <section className="settings-ui mx-auto min-h-screen max-w-2xl bg-card" aria-label={t('作者分类')}>
+      <div className="sticky top-0 z-10 bg-card">
+        <SettingsPageHeader title={t('作者分类')} back={back} count={result?.total} />
+        <p className="settings-gutter pt-3 text-xs leading-5 text-muted-foreground">
+          {t('AI 未能分类时，优先用来源分类，再用作者分类。')}
+        </p>
+        <div className="settings-gutter flex flex-wrap items-center gap-1.5 py-3">
+          {(
+            [
+              ['all', t('全部')],
+              ['unset', t('未设默认分类')],
+              ['set', t('已设默认分类')],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              disabled={saving}
+              aria-pressed={filter === key}
+              className={
+                'rounded-full px-3 py-2 text-xs font-medium max-[360px]:px-2 ' +
+                (filter === key ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')
+              }
+              onClick={() => {
+                if (key !== filter) {
+                  setFilter(key);
+                  reset();
+                }
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <Button
+            className="ml-auto"
+            size="icon"
+            variant="ghost"
+            aria-label={searching ? t('关闭搜索') : t('搜索作者')}
+            disabled={saving}
+            onClick={() => {
+              focus.current = !searching;
+              setSearching(!searching);
+              setQuery('');
+              reset();
+            }}
+          >
+            {searching ? <X /> : <Search />}
+          </Button>
+        </div>
+        {searching && (
+          <div className="settings-gutter pb-3">
+            <Input
+              autoFocus={focus.current}
+              type="search"
+              placeholder={t('搜索昵称或账号')}
+              aria-label={t('搜索昵称或账号')}
+              value={query}
+              disabled={saving}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                reset();
+              }}
+            />
+          </div>
+        )}
+      </div>
+      <div className="settings-gutter space-y-2.5 pb-8">
+        {result?.authors.map((row) => {
+          const draft = drafts[row.userId];
+          const name = row.name || row.handle || row.userId;
+          return (
+            <CategoryRow
+              key={row.userId}
+              name={name}
+              detail={row.handle}
+              avatarUrl={row.avatarUrl}
+              itemContent={t('帖子')}
+              expanded={expanded === row.id}
+              toggle={() => setExpanded(expanded === row.id ? null : row.id)}
+              open={onOpenAuthor ? () => onOpenAuthor(row.handle || '@' + row.userId, row.userId) : undefined}
+              select={
+                <SourceCategorySelect
+                  id={'x-category-' + row.id}
+                  categories={result.categories}
+                  value={draft?.value ?? row.category ?? ''}
+                  disabled={saving || loading}
+                  sourceName={name}
+                  onChange={(value) => void change(row, value)}
+                />
+              }
+            >
+              {expanded === row.id && <RecentPosts userId={row.userId} />}
+              {draft?.error && (
+                <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-destructive">
+                  {t('分类未保存，')}{draft.error}
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={saving || loading}
+                    onClick={() => void change(row, draft.value)}
+                  >
+                    {t('重试')}
+                  </Button>
+                  <Button variant="ghost" size="xs" disabled={saving} onClick={() => discard(row.userId)}>
+                    {t('放弃')}
+                  </Button>
+                </div>
+              )}
+            </CategoryRow>
+          );
+        })}
+        {loading ? (
+          <p className="text-center text-sm text-muted-foreground">{t('正在读取作者…')}</p>
+        ) : error ? (
+          <Button variant="ghost" onClick={() => setRetry((v) => v + 1)}>
+            {error}{t('，点击重试')}
+          </Button>
+        ) : !result?.authors.length ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">{t('没有匹配的作者')}</p>
+        ) : (
+          result.hasMore && (
+            <Button className="w-full" variant="ghost" disabled={saving} onClick={() => setPages((n) => n + 1)}>
+              {t('加载更多')}
+            </Button>
+          )
+        )}
+      </div>
     </section>
   );
 }

@@ -1,3 +1,5 @@
+import { activateLanguages, initialLanguages, t, categoryLabel } from '../i18n.ts'
+import { LanguageSettingsPanel } from './language-settings'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { SetupStatus } from '../../../shared/onboarding'
@@ -29,7 +31,7 @@ async function request<T>(input?: object) {
     }),
   })
   const data = await res.json()
-  if (!res.ok) throw Error(data.error || '请求未完成，请重试')
+  if (!res.ok) throw Error(data.error || t('请求未完成，请重试'))
   return data as T
 }
 
@@ -66,11 +68,16 @@ export function Initialization({ children }: { children: ReactNode }) {
       const current = await request<SetupStatus>()
       if (revision.current === id) {
         if (typeof current.required !== 'boolean') throw Error()
+        if (!status) {
+          const initial = initialLanguages(current.languages, current.required && current.step === 1, navigator.languages)
+          await activateLanguages(initial)
+          if (revision.current !== id) return
+        }
         setStatus(current)
         setError('')
       }
     } catch {
-      if (revision.current === id) setError('暂时无法读取初始化进度，请检查网络后重试。')
+      if (revision.current === id) setError(t('暂时无法读取初始化进度，请检查网络后重试。'))
     }
   }
   useEffect(() => {
@@ -100,13 +107,13 @@ export function Initialization({ children }: { children: ReactNode }) {
       <main className="grid min-h-dvh place-content-center justify-items-center gap-4 px-6 text-center text-sm text-muted-foreground">
         {error ? (
           <>
-            <p role="alert">{error}</p>
+            <p role="alert">{t(error)}</p>
             <Button variant="outline" onClick={() => void reload()}>
-              重新连接
+              {t('重新连接')}
             </Button>
           </>
         ) : (
-          <LoaderCircle aria-label="正在打开 Silk" className="animate-spin text-primary" />
+          <LoaderCircle aria-label={t('正在打开 Silk')} className="animate-spin text-primary" />
         )}
       </main>
     )
@@ -139,7 +146,7 @@ export function Initialization({ children }: { children: ReactNode }) {
       }
     } catch (e) {
       await reload()
-      setError(e instanceof Error && e.name === 'Error' ? e.message : '请求未完成，请检查网络后重试。')
+      setError(e instanceof Error && e.name === 'Error' ? e.message : t('请求未完成，请检查网络后重试。'))
     } finally {
       setBusy(false)
     }
@@ -148,16 +155,16 @@ export function Initialization({ children }: { children: ReactNode }) {
   const action = step === 2 ? 'categories' : step === 3 ? 'review' : done ? 'finish' : 'start'
   const primary =
     step === 2
-      ? '确认分类'
+      ? t('确认分类')
       : step === 3
-        ? '确认数据源'
+        ? t('确认数据源')
         : done
-          ? '进入 Silk'
+          ? t('进入 Silk')
           : running
-            ? '正在采集'
+            ? t('正在采集')
             : capture
-              ? '重试首次采集'
-              : '开始首次采集'
+              ? t('重试首次采集')
+              : t('开始首次采集')
   const disabled = busy || editing || running || reset || (step === 3 && !ready.length)
   return (
     <main className="mx-auto w-full max-w-2xl px-3 pb-12 pt-6 sm:pt-12">
@@ -166,16 +173,16 @@ export function Initialization({ children }: { children: ReactNode }) {
           <img src="/favicon-thread.png" alt="" className="size-8 rounded-lg" />
           Silk Reader
         </div>
-        <span className="text-sm text-muted-foreground">初始化 · {step} / 4</span>
+        <span className="text-sm text-muted-foreground">{t('初始化 ·')} {step} / 4</span>
       </header>
       <section className="rounded-3xl border bg-card px-4 py-6 shadow-sm sm:px-8 sm:py-8">
-        <ol className="mb-8 flex items-start" aria-label="初始化进度">
+        <ol className="mb-8 flex items-start" aria-label={t('初始化进度')}>
           {steps.map((name, i) => (
             <li
               key={name}
               aria-current={step === i + 1 ? 'step' : undefined}
               className={
-                'relative flex flex-1 flex-col items-center gap-2 text-xs font-medium ' +
+                'relative flex min-w-0 flex-1 flex-col items-center gap-2 px-0.5 text-center text-xs [overflow-wrap:anywhere] font-medium ' +
                 (step >= i + 1 ? 'text-primary' : 'text-muted-foreground')
               }
             >
@@ -199,26 +206,31 @@ export function Initialization({ children }: { children: ReactNode }) {
               >
                 {step > i + 1 ? <Check className="size-4" /> : i + 1}
               </span>
-              {name}
+              <span className="max-w-full">{t(name)}</span>
             </li>
           ))}
         </ol>
         <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-          {done ? '首次采集已完成' : titles[step - 1]}
+          {done ? t('首次采集已完成') : t(titles[step - 1])}
         </h1>
-        {!done && <p className="mb-6 mt-2 text-sm leading-6 text-muted-foreground">{hints[step - 1]}</p>}
+        {!done && <p className="mb-6 mt-2 text-sm leading-6 text-muted-foreground">{t(hints[step - 1])}</p>}
         {step === 1 &&
           (status.models ? (
-            <ModelEditor
-              setup
-              view={status.models}
-              finish={(next) => {
-                setError('')
-                setStatus(next)
-              }}
-            />
+            <>
+              <LanguageSettingsPanel onPending={setEditing} />
+              <fieldset disabled={editing} className="min-w-0">
+                <ModelEditor
+                  setup
+                  view={status.models}
+                  finish={(next) => {
+                    setError('')
+                    setStatus(next)
+                  }}
+                />
+              </fieldset>
+            </>
           ) : (
-            <p role="alert">无法读取模型配置，请刷新页面。</p>
+            <p role="alert">{t('无法读取模型配置，请刷新页面。')}</p>
           ))}
         {step === 2 && (
           <>
@@ -233,12 +245,12 @@ export function Initialization({ children }: { children: ReactNode }) {
               <div className="mt-3 text-xs">
                 {reset ? (
                   <>
-                    <p className="mb-2">将替换目前的分类和顺序，确认恢复推荐分类？</p>
+                    <p className="mb-2">{t('将替换目前的分类和顺序，确认恢复推荐分类？')}</p>
                     <Button variant="outline" onClick={() => setReset(false)}>
-                      取消
+                      {t('取消')}
                     </Button>
                     <Button className="ml-2" disabled={busy} onClick={() => void submit('reset')}>
-                      确认恢复
+                      {t('确认恢复')}
                     </Button>
                   </>
                 ) : (
@@ -248,7 +260,7 @@ export function Initialization({ children }: { children: ReactNode }) {
                     disabled={editing}
                     onClick={() => setReset(true)}
                   >
-                    恢复推荐分类
+                    {t('恢复推荐分类')}
                   </button>
                 )}
               </div>
@@ -259,15 +271,15 @@ export function Initialization({ children }: { children: ReactNode }) {
         {step === 4 && (
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex justify-between gap-5">
-              <dt>AI 模型</dt>
-              <dd className="min-w-0 break-all text-right">{modelName(model)} · 已验证</dd>
+              <dt>{t('AI 模型')}</dt>
+              <dd className="min-w-0 break-all text-right">{modelName(model)} {t('· 已验证')}</dd>
             </div>
             <div className="flex justify-between gap-5">
-              <dt className="shrink-0">阅读分类</dt>
+              <dt className="shrink-0">{t('阅读分类')}</dt>
               <dd className="min-w-0 text-right">
                 {categories.map((label, index) => (
                   <span key={label} className="inline-block max-w-full break-all">
-                    {label}
+                    {categoryLabel(label)}
                     {index < categories.length - 1 && '、'}
                   </span>
                 ))}
@@ -283,7 +295,7 @@ export function Initialization({ children }: { children: ReactNode }) {
                 <span
                   className={'shrink-0 text-xs ' + (row.reason ? 'text-muted-foreground' : 'text-success')}
                 >
-                  {row.reason || '已就绪'}
+                  {t(row.reason) || t('已就绪')}
                 </span>
               </li>
             ))}
@@ -303,28 +315,28 @@ export function Initialization({ children }: { children: ReactNode }) {
           >
             <p className="flex items-center gap-2">
               {done && <CircleCheck className="size-4" />}
-              {capture.message}
+              {capture.message.replace(/^[^（]+/, message => t(message))}
             </p>
             <p className="mt-2">
-              已检查 {capture.checked} 项 · 新增 {capture.inserted} 条 · 失败 {capture.failed} 项
+              {t('已检查')} {capture.checked} {t('项 · 新增')} {capture.inserted} {t('条 · 失败')} {capture.failed} {t('项')}
             </p>
           </div>
         )}
         {error && (
           <p role="alert" className="mt-4 text-sm text-destructive">
-            {error}
+            {t(error)}
             <button
               type="button"
               className="ml-2 inline-flex items-center gap-1 text-primary"
               onClick={() => void reload()}
             >
               <RefreshCw className="size-3" />
-              刷新
+              {t('刷新')}
             </button>
           </p>
         )}
         {step !== 1 && (
-          <footer className="mt-6 flex items-center gap-3 border-t pt-5">
+          <footer className="mt-6 flex flex-wrap items-center gap-3 border-t pt-5">
             {step > 1 && !running && !done && (
               <Button
                 variant="ghost"
@@ -333,7 +345,7 @@ export function Initialization({ children }: { children: ReactNode }) {
                 onClick={() => void submit('back')}
               >
                 <ArrowLeft />
-                上一步
+                {t('上一步')}
               </Button>
             )}
             <Button

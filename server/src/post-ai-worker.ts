@@ -1,19 +1,22 @@
+import type { Language } from '../shared/languages.js';
 import { maxTranslationChars, nextTranslationText, saveTranslation, translationProgress, withoutTranslationNotice } from './post-translation.js';
 import { db, immediate } from './db.js';
-import { configuredPostCategories, podcastFallback } from './post-categories.js';
+import { configuredPostCategories, postFallback } from './post-categories.js';
 import { createPostAiModel, preparePostAiBatches, prepareTranslationContinuation, type PostAiAttempt, type PostAiInput } from './post-ai-model.js';
 import { createBackgroundModelSlot } from './background-model-slot.js';
 
 const columns = `p.id,p.x_post_id AS postId,p.first_seen_run_id AS runId,p.translation_parent_run_id AS parentRunId,
   p.post_translation AS postTranslation,
   CASE WHEN p.post_translation IS NOT NULL AND json_valid(p.feature) THEN json_extract(p.feature,'$.translationOffset') END AS translationOffset,
+  CASE WHEN p.post_translation IS NOT NULL THEN COALESCE(CASE WHEN json_valid(p.feature) THEN json_extract(p.feature,'$.translationTarget') END,'zh') END AS translationTarget,
+  CASE WHEN p.post_translation IS NOT NULL AND json_valid(p.feature) THEN json_extract(p.feature,'$.translationRequestedTarget') END AS requestedTarget,
   p.score_pending AS scorePending,p.translation_status AS translationStatus,
   p.translation_manual AS manual,p.author_handle AS author,p.source_language AS sourceLanguage,
   p.body_rich_json AS bodyRichJson,p.media_json AS mediaJson,p.quote_post_json AS quotePostJson,
   CASE WHEN p.reply_to_x_post_id IS NOT NULL AND json_valid(p.repost_post_json)
     AND json_extract(p.repost_post_json,'$.xPostId')=p.reply_to_x_post_id THEN NULL ELSE p.repost_post_json END AS repostPostJson`;
 
-type Candidate = PostAiInput & { translationOffset: number|null; id: number; runId: number; parentRunId: number | null; translationStatus: string | null; manual: number };
+type Candidate = PostAiInput & { translationTarget: Language|null; requestedTarget: Language|null; translationOffset: number|null; id: number; runId: number; parentRunId: number | null; translationStatus: string | null; manual: number };
 type Lane = 'manual' | 'background';
 type Model = ReturnType<typeof createPostAiModel>;
 type ModelBatch = ReturnType<typeof preparePostAiBatches>[number];
@@ -23,6 +26,7 @@ type Options = {
   backgroundSlot: ReturnType<typeof createBackgroundModelSlot>;
   allowed: () => boolean;
   translationEnabled: () => boolean;
+  translationTarget?: () => Language;
   translationCandidateSql: (alias: string) => string;
   recordCall: (runId: number | null, postId: number | null, attempt: PostAiAttempt & {batchNumber:number}) => void;
   applyResult: (input: Record<string, unknown>) => unknown;
@@ -35,6 +39,7 @@ function sameContent(before: Candidate, current: Candidate) {
 }
 
 export function createPostAiWorker(options: Options) {
+  const target = options.translationTarget ?? (() => 'zh');
   const activePosts = new Set<number>();
   const active = new Map<Lane, Promise<void>>();
   const idleUntil = { manual: 0, background: 0 };
@@ -88,26 +93,37 @@ export function createPostAiWorker(options: Options) {
 
   function continuation(item: Candidate) {
     return translationProgress({xPostId:item.postId,bodyRichJson:item.bodyRichJson,
-      postTranslation:item.postTranslation,translationOffset:item.translationOffset});
+      postTranslation:item.postTranslation,translationOffset:item.translationOffset,translationTarget:item.translationTarget});
   }
 
-  function failContinuation(item: Candidate, message: string) {
+  function failTranslationUpdate(item: Candidate, message: string) {
     db.prepare(`UPDATE posts SET translation_status='failed',translation_error=?,translation_manual=0,
+      feature=CASE WHEN json_valid(feature) THEN json_remove(feature,'$.translationRequestedTarget') ELSE feature END,
       translation_operation_id=NULL,updated_at=? WHERE id=? AND post_translation=? AND translation_manual=1`)
       .run(message,new Date().toISOString(),item.id,item.postTranslation!);
   }
 
-  function writeContinuation(item: Candidate, batch: ModelBatch, result?: Record<string, unknown>) {
-    const progress=continuation(item);
+  function writeTranslationUpdate(item: Candidate, batch: ModelBatch, result?: Record<string, unknown>) {
+    if (item.requestedTarget && (result?.translation_state==='same_language'||result?.translation_state==='chinese')) {
+      db.prepare(`UPDATE posts SET translation_status='skipped',translation_skip_reason=?,translation_error=NULL,
+        translation_manual=0,translation_operation_id=NULL,updated_at=?,feature=json_remove(feature,'$.translationRequestedTarget')
+        WHERE id=?`).run(result.translation_state,new Date().toISOString(),item.id);
+      return;
+    }
+    // Replacements restart from the first segment. Only a continuation can reuse
+    // the existing text, and only while its target matches the selected language.
+    const progress=item.requestedTarget
+      ? {prefix:'',offset:0,chars:[...JSON.parse(item.bodyRichJson!).text]}
+      : continuation(item);
     const text=typeof result?.post_translation==='string'?withoutTranslationNotice(result.post_translation.trim()):'';
     if (!progress || result?.translation_state!=='translated' || !text || [...text].length>maxTranslationChars) {
-      failContinuation(item,'本段未得到有效译文，请重试');
+      failTranslationUpdate(item,'本段未得到有效译文，请重试');
       return;
     }
     const end=progress.offset+[...batch.items[0].text].length;
     const more=progress.chars.slice(end).join('').trim().length>0;
-    saveTranslation(db,item.postId,progress.prefix+'\n'+text,String(result.detected_language),
-      more?end:null,new Date().toISOString());
+    saveTranslation(db,item.postId,progress.prefix ? progress.prefix+'\n'+text : text,String(result.detected_language),
+      more?end:null,new Date().toISOString(),batch.translationTarget);
     db.prepare('UPDATE posts SET translation_manual=0,translation_operation_id=NULL WHERE id=?').run(item.id);
   }
 
@@ -119,14 +135,22 @@ export function createPostAiWorker(options: Options) {
         restoreQueuedTranslation(item);
         continue;
       }
+      if (batch.translationOnly && !item.postTranslation && target() !== batch.translationTarget) {
+        restoreQueuedTranslation(item);
+        continue;
+      }
       if (batch.translationOnly && item.postTranslation) {
         if (current.manual && current.translationStatus==='translating' && current.postTranslation===item.postTranslation
-          && current.translationOffset===item.translationOffset) writeContinuation(item,batch,byPost.get(item.postId));
+          && current.translationOffset===item.translationOffset && current.requestedTarget===item.requestedTarget
+          && current.translationTarget===item.translationTarget) {
+          if (target() !== batch.translationTarget) failTranslationUpdate(item,'翻译语言已改变，请重新确认');
+          else writeTranslationUpdate(item,batch,byPost.get(item.postId));
+        }
         continue;
       }
       const sent=batch.items[batch.postIds.indexOf(item.postId)].text;
       options.applyResult({runId:item.runId, postId:batch.translationOnly?item.id:null,translatedCharacters:[...sent].length,
-        translationOnly:batch.translationOnly, translationEnabled:batch.translationEnabled,
+        translationOnly:batch.translationOnly, translationEnabled:batch.translationEnabled, translationTarget:batch.translationTarget,
         scoringModel:score?.model, scoringProvider:score?.scoringProvider,
         expectedPostIds:[item.postId], results:[byPost.get(item.postId)]});
       db.prepare(`UPDATE posts SET post_ai_retry_at=CASE WHEN ? AND score_pending=1 THEN post_ai_retry_at ELSE NULL END,
@@ -137,7 +161,7 @@ export function createPostAiWorker(options: Options) {
 
   function restoreQueuedTranslation(item: Candidate) {
     if (item.postTranslation) {
-      failContinuation(item,'原帖已更新，请刷新后重试');
+      failTranslationUpdate(item,'原帖已更新，请刷新后重试');
       return;
     }
     db.prepare(`UPDATE posts SET translation_status='queued',translation_operation_id=NULL
@@ -163,10 +187,10 @@ export function createPostAiWorker(options: Options) {
       }
       if (!batch.translationOnly) {
         db.prepare('UPDATE posts SET category=COALESCE(?,category),score_error=?,post_ai_retry_at=? WHERE id=? AND score_pending=1')
-          .run(podcastFallback(item.postId,batch.categories),message,retryAt,item.id);
+          .run(postFallback(item.postId,batch.categories),message,retryAt,item.id);
       } else {
         if (item.postTranslation) {
-          failContinuation(item,message);
+          failTranslationUpdate(item,message);
           continue;
         }
         const transient=shouldBackOff || ['MODEL_TIMEOUT','MODEL_NETWORK','MODEL_RATE_LIMIT'].includes(info?.code ?? '');
@@ -229,13 +253,20 @@ export function createPostAiWorker(options: Options) {
     const matching=first?rows.filter(row=>translationOnly?row.parentRunId===first.parentRunId:row.runId===first.runId):[];
     // Manual selection is one row at a time. Never pass the saved prefix
     // through the normal 'existing translation' path or enqueue the rest.
-    const progress=lane==='manual' && first?.postTranslation ? continuation(first) : undefined;
-    if (lane==='manual' && first?.postTranslation && !progress) {
-      failContinuation(first,'原帖已更新，请刷新后重试');
+    const translationTarget=target();
+    const updating=lane==='manual' && first?.postTranslation;
+    const replacing=updating && first.requestedTarget;
+    if (updating && (first.requestedTarget ?? first.translationTarget) !== translationTarget) {
+      failTranslationUpdate(first,'翻译语言已改变，请重新确认');
       return;
     }
-    const batch=progress ? prepareTranslationContinuation(first,nextTranslationText(progress))
-      : preparePostAiBatches(matching,{translationOnly,translationEnabled,categories:translationOnly?undefined:configuredPostCategories()})[0];
+    const progress=updating && !replacing ? continuation(first) : undefined;
+    if (updating && !replacing && !progress) {
+      failTranslationUpdate(first,'原帖已更新，请刷新后重试');
+      return;
+    }
+    const batch=progress ? prepareTranslationContinuation(first,nextTranslationText(progress),translationTarget)
+      : preparePostAiBatches(replacing?[{...first,postTranslation:null}]:matching,{translationOnly,translationEnabled,translationTarget,categories:translationOnly?undefined:configuredPostCategories()})[0];
     if (!batch) {
       idleUntil[lane]=Date.now()+15_000;
       return;

@@ -261,6 +261,8 @@ test('channel avatar metadata refresh covers idle and paused channels without po
     channelId: id(i), identifier: id(i), enabledAt: old, channelCheckedAt: recent, pendingIds: [],
     ...(i === 2 ? { avatarUrl: avatarUrl(i), avatarCheckedAt: recent } : {}),
   }));
+  // The avatar may already have been saved by an older collector without a name.
+  Object.assign(sources[0],{name:id(0),avatarUrl:avatarUrl(0),avatarCheckedAt:recent});
   // An enabled channel with no new uploads will not go through the normal report path.
   store.put(id(0), { enabled: Date.parse(old), last: now - 1000, sweep: now - 1000, count: '0', seen: [], pending: [], touched: now });
   const requests = [], reports = [];
@@ -293,7 +295,7 @@ test('channel avatar metadata refresh covers idle and paused channels without po
   assert.deepEqual(requests, [['channels', id(0) + ',' + id(1)]]);
   assert.deepEqual(reports, [{
     checkedAt: recent,
-    avatars: [0, 1].map(i => ({ sourceId: i + 1, revision: i + 1, channelId: id(i), avatarUrl: avatarUrl(i) })),
+    avatars: [0, 1].map(i => ({ sourceId: i + 1, revision: i + 1, channelId: id(i), avatarUrl: avatarUrl(i), title: 'Channel ' + i })),
   }]);
   assert.deepEqual(result, { succeeded: 0, failed: 0 });
 });

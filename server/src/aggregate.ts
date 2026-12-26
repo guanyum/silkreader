@@ -361,6 +361,7 @@ export function getAggregates(ids:readonly string[],{counts=true,topic=false}:{c
     r.context_only AS rootContextOnly,r.is_read AS rootIsRead,r.is_favorite AS favorite,r.favorite_kind AS favoriteKind,r.source_language AS sourceLanguage,r.post_translation AS translation,
     CASE WHEN r.post_translation IS NOT NULL THEN r.body_rich_json END AS bodyRichJson,
     CASE WHEN r.post_translation IS NOT NULL AND json_valid(r.feature) THEN json_extract(r.feature,'$.translationOffset') END AS translationOffset,
+    CASE WHEN r.post_translation IS NOT NULL THEN COALESCE(CASE WHEN json_valid(r.feature) THEN json_extract(r.feature,'$.translationTarget') END,'zh') END AS translationTarget,
     r.translation_status AS translationStatus,r.translation_manual AS translationManual,r.translation_error AS translationError,r.translation_skip_reason AS translationSkipReason,
     ${counts?'(SELECT count(*) FROM reader_entries c JOIN posts p ON p.id=c.root_post_id WHERE c.parent_x_post_id=e.x_post_id AND c.self_eligible=1 AND p.is_read=0)':'0'} AS unreadCount
     FROM reader_entries e LEFT JOIN posts r ON r.id=e.root_post_id LEFT JOIN crawl_sources s ON s.id=r.first_source_id
@@ -374,12 +375,12 @@ export function getAggregates(ids:readonly string[],{counts=true,topic=false}:{c
 }
 
 function aggregateHeader(xPostId:string,details:Record<string,unknown>,snapshot:RootSnapshot|null,fetched:boolean) {
-  const view=translationView({xPostId,bodyRichJson:details.bodyRichJson,postTranslation:details.translation,translationOffset:details.translationOffset});
+  const view=translationView({xPostId,bodyRichJson:details.bodyRichJson,postTranslation:details.translation,translationOffset:details.translationOffset,translationTarget:details.translationTarget});
   const root=snapshot||normalizedRootSnapshot({xPostId},xPostId),media=root.mediaItems;
   const rootUnread=details.localPostId!=null&&details.rootIsRead===0;
   return {xPostId,authorName:root.authorName,authorHandle:root.authorHandle,avatarAvailable:root.authorAvatarUrl?1:0,
     publishedAt:root.publishedAt,summary:[...root.text].slice(0,280).join(''),text:root.text,contentTruncated:root.truncated,originalLength:root.originalLength,
-    sourceLanguage:details.sourceLanguage||root.sourceLanguage,translation:view.postTranslation??details.translation,translationCursor:view.translationCursor,translationStatus:details.translationStatus,translationManual:details.translationManual===1,
+    sourceLanguage:details.sourceLanguage||root.sourceLanguage,translation:view.postTranslation??details.translation,translationTarget:details.translationTarget,translationCursor:view.translationCursor,translationStatus:details.translationStatus,translationManual:details.translationManual===1,
     translationError:details.translationError,translationSkipReason:details.translationSkipReason,favorite:details.favorite===1,favoriteKind:details.favoriteKind,sourceUrl:root.sourceUrl,
     mediaCount:media.length,mediaTypes:media.map(item=>item.type),mediaVideoUrls:media.map(item=>item.type==='video'?item.url:null),mediaVideoHlsUrls:media.map(item=>item.type==='video'?item.hlsUrl||null:null),
     links:root.links.map((link,index)=>({...link,imageUrl:link.imageUrl?`/api/aggregate-posts/${xPostId}/links/${index}/image`:undefined})),

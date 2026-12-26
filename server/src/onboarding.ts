@@ -1,3 +1,5 @@
+import { savedLanguages, saveLanguages } from './language-settings.js'
+import { isLanguageSettings } from '../shared/languages.js'
 import { createHash } from 'node:crypto'
 import type { Hono } from 'hono'
 import { db, maintenanceMode } from './db.js'
@@ -46,11 +48,9 @@ function candidates() {
     let active = row.scheduled
     // A disconnected account can retain its previous count. Only manual sources are usable then.
     if (row.kind === 'youtube-api' || row.kind === 'xyz') {
-      const youtube = row.kind === 'youtube-api'
       const manual = db
         .prepare(
-          `SELECT 1 FROM crawl_sources s JOIN ${youtube ? 'youtube' : 'podcast'}_subscriptions y
-        ON s.id=y.source_id WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND s.enabled=1 AND y.manual=1 LIMIT 1`,
+          `SELECT 1 FROM crawl_sources s WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND s.enabled=1 AND s.manual=1 LIMIT 1`,
         )
         .get(row.id)
       active = active && (!!manual || row.authStatus === 'authorized')
@@ -174,7 +174,7 @@ export function mayCollect(id: number) {
 }
 
 // Called only after ownership of a live platform round has been checked.
-// Account-only YouTube channels do not create source rows until their first new video.
+// YouTube can check account-only channels without finding a new video.
 export function platformReceipt(id: number, kind: string, checked: unknown) {
   const attempt = progress?.attempt
   if (!attempt || !mayCollect(id)) return false
@@ -182,7 +182,7 @@ export function platformReceipt(id: number, kind: string, checked: unknown) {
   if (kind === 'xyz') {
     const row = db
       .prepare(
-        `SELECT count(*) AS n FROM podcast_subscriptions p JOIN crawl_sources s ON s.id=p.source_id
+        `SELECT count(*) AS n FROM podcast_sources p JOIN crawl_sources s ON s.id=p.source_id
       WHERE s.collector_instance_id=? AND s.enabled=1 AND s.deleted_at IS NULL AND p.error IS NULL
       AND p.checked_at>=? AND (p.manual=1 OR p.account=1)`,
       )
@@ -248,7 +248,14 @@ export function installSetup(app: Hono, wake: () => void) {
       return next()
     return c.json({ code: 'SETUP_REQUIRED', error: '请先完成 Silk 初始化' }, 409)
   })
-  app.get('/api/onboarding', (c) => c.json(status()))
+  app.get('/api/onboarding', (c) => c.json({ ...status(), languages: savedLanguages() }))
+  app.patch('/api/onboarding', async (c) => {
+    const input: unknown = await c.req.json().catch(() => null)
+    if (busy || maintenanceMode || (setupRequired() && step(candidates()) !== 1))
+      return c.json({ error: '初始化状态已变化，请刷新' }, 409)
+    if (!isLanguageSettings(input)) return c.json({ error: '不支持此语言' }, 400)
+    return c.json(saveLanguages(input))
+  })
   app.post('/api/onboarding', async (c) => {
     const input = await c.req.json().catch(() => null)
     if (busy || !setupRequired() || maintenanceMode) return c.json({ error: '初始化状态已变化，请刷新' }, 409)
@@ -262,9 +269,12 @@ export function installSetup(app: Hono, wake: () => void) {
         return c.json(await models.connect())
       }
       if (action === 'verify' && stage === 1) {
+        if (input.languages !== undefined && !isLanguageSettings(input.languages))
+          return c.json({ error: '不支持此语言' }, 400)
         await models.save(input, true)
         const verified = identity()
         if (!verified) return c.json({ error: '模型未通过连接测试，请重试' }, 409)
+        if (input.languages && !savedLanguages()) saveLanguages(input.languages)
         save({ version: 1, verified })
       } else if (
         action === 'categories' &&

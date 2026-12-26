@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 
@@ -40,7 +41,7 @@ export function SettingsIcon({ count }: { count: number }) {
       <Settings className="size-[18px]" />
       {count > 0 && (
         <span
-          aria-label={`${count} 个频道待分类`}
+          aria-label={`${count} ${t('个频道待分类')}`}
           className="absolute bottom-[10px] left-[13px] grid h-[17px] min-w-[17px] place-items-center whitespace-nowrap rounded-full bg-[#ed3548] px-1 text-[11px] font-bold leading-none text-white ring-2 ring-card"
         >
           {count > 99 ? '99+' : count}

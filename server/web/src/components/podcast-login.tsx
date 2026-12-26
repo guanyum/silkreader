@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -29,7 +30,7 @@ export function PodcastLogin({ onConnected, instanceId }: { onConnected: () => v
             if (controller.signal.aborted) return;
             if (!r.ok || data.status === 'expired' || data.status === 'failed') {
               setImage('');
-              setError('二维码未能使用，请重新获取');
+              setError(t('二维码未能使用，请重新获取'));
               return;
             }
             if (data.status === 'success') {
@@ -40,12 +41,12 @@ export function PodcastLogin({ onConnected, instanceId }: { onConnected: () => v
             if (data.image) setImage(data.image);
             timer = setTimeout(() => void poll(), 1600);
           } catch {
-            if (!controller.signal.aborted) setError('无法读取扫码状态');
+            if (!controller.signal.aborted) setError(t('无法读取扫码状态'));
           }
         };
         await poll();
       } catch {
-        if (!controller.signal.aborted) setError('暂时无法连接小宇宙采集端');
+        if (!controller.signal.aborted) setError(t('暂时无法连接小宇宙采集端'));
       }
     }
     void start();
@@ -57,21 +58,21 @@ export function PodcastLogin({ onConnected, instanceId }: { onConnected: () => v
   return (
     <>
       <button type="button" className="text-primary" onClick={() => setOpen(true)}>
-        扫码连接
+        {t('扫码连接')}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="settings-ui max-w-sm">
           <DialogHeader>
-            <DialogTitle>用小宇宙 App 扫码</DialogTitle>
+            <DialogTitle>{t('用小宇宙 App 扫码')}</DialogTitle>
           </DialogHeader>
           {error ? (
             <div role="alert">
-              {error} <Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>
+              {error} <Button onClick={() => setAttempt((n) => n + 1)}>{t('重试')}</Button>
             </div>
           ) : image ? (
-            <img className="mx-auto size-52 rounded-xl bg-white p-3" src={image} alt="小宇宙登录二维码" />
+            <img className="mx-auto size-52 rounded-xl bg-white p-3" src={image} alt={t('小宇宙登录二维码')} />
           ) : (
-            <p role="status">正在获取二维码…</p>
+            <p role="status">{t('正在获取二维码…')}</p>
           )}
         </DialogContent>
       </Dialog>

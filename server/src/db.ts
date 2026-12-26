@@ -11,7 +11,8 @@ import { pendingTranslationIndexSql } from './collector-pending.js';
 import {prepareReadOnlyReaderTrees} from './reader-tree-index.js';
 import { initializeEmptyTimeline, timelineReady } from './timeline-index.js';
 import { finishStartupBackfill } from './startup-backfill.js';
-import { migratePodcastSubscriptions, podcastSchema } from './podcast-schema.js';
+import {createSubscriptionTables, migrateSubscriptions} from './subscription-schema.js';
+import { podcastSchema } from './podcast-schema.js';
 import { podcastMinimumScore } from '../shared/xiaoyuzhou.js';
 import { youtubeSchema } from './youtube-sources.js';
 
@@ -45,12 +46,6 @@ function createFreshSchema() {
     INSERT OR IGNORE INTO app_settings(key,value_json,updated_at)
       SELECT 'onboarding','{"version":1}',strftime('%Y-%m-%dT%H:%M:%fZ','now')
       WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='posts');
-    CREATE TABLE IF NOT EXISTS crawl_sources(
-      id INTEGER PRIMARY KEY AUTOINCREMENT, source_key TEXT, kind TEXT, name TEXT NOT NULL,
-      source_url TEXT NOT NULL, x_list_id TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
-      priority INTEGER NOT NULL DEFAULT 1000, category TEXT NOT NULL, include_reposts INTEGER NOT NULL DEFAULT 0,
-      include_quotes INTEGER NOT NULL DEFAULT 1, deleted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS crawl_runs(
       id INTEGER PRIMARY KEY AUTOINCREMENT, run_key TEXT, collector_owner_id TEXT, collector_instance TEXT, settings_revision INTEGER,
       trigger_type TEXT NOT NULL, scheduled_at TEXT, started_at TEXT NOT NULL, finished_at TEXT,
@@ -117,14 +112,6 @@ function createFreshSchema() {
       position INTEGER NOT NULL, PRIMARY KEY(run_id,post_id), UNIQUE(run_id,position)
     );
     CREATE TABLE IF NOT EXISTS x_search_backfill(x_post_id TEXT PRIMARY KEY, own_capture INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS author_fetch_jobs(
-      author_handle TEXT PRIMARY KEY COLLATE NOCASE, status TEXT NOT NULL, requested_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL, last_error TEXT, observed_count INTEGER NOT NULL DEFAULT 0,
-      run_id INTEGER REFERENCES crawl_runs(id)
-    );
-    CREATE TABLE IF NOT EXISTS blocked_authors(
-      author_handle TEXT PRIMARY KEY COLLATE NOCASE, author_name TEXT, created_at TEXT NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS post_thread_items(
       root_post_id INTEGER NOT NULL REFERENCES posts(id), post_id INTEGER NOT NULL REFERENCES posts(id),
       parent_x_post_id TEXT NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL,
@@ -152,15 +139,10 @@ function createFreshSchema() {
 function migrateLegacySchema() {
   db.exec(youtubeSchema);
   db.exec(podcastSchema);
-  addColumn('podcast_subscriptions', 'avatar_url', 'TEXT');
-  migratePodcastSubscriptions(db);
+
   addColumn('podcast_episodes', 'notes_due_at', "TEXT DEFAULT ''");
   db.exec(`CREATE INDEX IF NOT EXISTS idx_podcast_notes_due ON podcast_episodes(notes_due_at,post_id DESC)
     WHERE notes_due_at IS NOT NULL`);
-  addColumn('youtube_subscriptions', 'manual', 'INTEGER NOT NULL DEFAULT 1');
-  addColumn('youtube_subscriptions', 'from_account', 'INTEGER NOT NULL DEFAULT 0');
-  addColumn('youtube_subscriptions', 'avatar_url', 'TEXT');
-  addColumn('youtube_subscriptions', 'avatar_checked_at', 'TEXT');
   addColumn('youtube_videos','channel_id','TEXT');
   db.exec(`CREATE INDEX IF NOT EXISTS idx_yt_direct_channel ON youtube_videos(channel_id,post_id) WHERE channel_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS youtube_reader_jobs(
@@ -404,6 +386,7 @@ function createIndexesAndView() {
     }
   });
   immediate(()=>installCollectorSchema(db));
+  migrateSubscriptions(db);
   const contextSource = db.prepare(`SELECT id FROM crawl_sources WHERE source_key='system-context-posts'`).get() as { id: number } | undefined;
   if (!contextSource) {
     db.prepare(`INSERT INTO crawl_sources(source_key,kind,name,source_url,x_list_id,enabled,priority,category,include_reposts,include_quotes,created_at,updated_at) VALUES('system-context-posts','context','按需原推','https://x.com/i/web/status','context',0,1000000,'其他',0,1,?,?)`).run(now, now);
@@ -422,6 +405,7 @@ const freshDatabase=!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' 
 const copyLegacyTranslation=!freshDatabase&&!columns('posts').has('post_translation');
 if(!freshDatabase&&!timelineReady(db)&&db.prepare('SELECT 1 FROM posts LIMIT 1').get())throw new Error('Timeline migration required: run the offline migration with all writers stopped');
 prepareRecommendationMigration(db);
+createSubscriptionTables(db);
 createFreshSchema();
 migrateLegacySchema();
 createIndexesAndView();

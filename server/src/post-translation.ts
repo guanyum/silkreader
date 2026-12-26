@@ -1,6 +1,15 @@
+import type { Language } from '../shared/languages.js';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isYouTubePost } from '../shared/youtube.js';
+
+// Guard against empty or untranslated output. The prompt specifies the language;
+// script checks alone cannot distinguish languages sharing the Latin alphabet.
+export function hasTargetScript(text:string, target:Language) {
+  if (target === 'zh') return /\p{Script=Han}/u.test(text);
+  if (new Intl.Locale(target).maximize().script === 'Latn') return /\p{Script=Latin}/u.test(text);
+  return /\p{L}/u.test(text);
+}
 
 export const translationBatchSize = 1_000;
 export const maxTranslationChars = 4_096;
@@ -12,6 +21,7 @@ type Source = {
   bodyRichJson: unknown;
   postTranslation: unknown;
   translationOffset: unknown;
+  translationTarget?: unknown;
 };
 
 export function withoutTranslationNotice(text: string) {
@@ -34,7 +44,7 @@ export function translationProgress(row: Source) {
   if (start === chars.length) return;
   const prefix = withoutTranslationNotice(translation);
   if (!prefix) return;
-  const cursor = createHash('sha256').update(JSON.stringify([row.xPostId, text, offset, translation])).digest('hex');
+  const cursor = createHash('sha256').update(JSON.stringify([row.xPostId, text, offset, translation, row.translationTarget ?? 'zh'])).digest('hex');
   // Keep inter-sentence whitespace unless it would fill an entire segment.
   return { cursor, offset:start-offset>minimumBreak?start:offset, chars, prefix };
 }
@@ -69,10 +79,10 @@ export function nextTranslationText({chars, offset}: NonNullable<ReturnType<type
 // Write text and its offset atomically without replacing feature.scoring.
 // The per-response cap must never be applied to the accumulated translation.
 export function saveTranslation(db: DatabaseSync, key: string, translation: string, language: string,
-  offset: number | null, stamp: string) {
+  offset: number | null, stamp: string, target: Language = 'zh') {
   db.prepare(`UPDATE posts SET post_translation=?,translation_status='success',translation_language=?,
     translation_skip_reason=NULL,translation_error=NULL,updated_at=?,
-    feature=CASE WHEN ? IS NOT NULL THEN json_set(CASE WHEN json_valid(feature) THEN feature ELSE '{}' END,'$.translationOffset',?)
-      WHEN json_valid(feature) THEN json_remove(feature,'$.translationOffset') ELSE feature END
-    WHERE x_post_id=?`).run(translation,language,stamp,offset,offset,key);
+    feature=json_set(json_remove(CASE WHEN json_valid(feature) THEN feature ELSE '{}' END,
+      '$.translationRequestedTarget','$.translationOffset'),'$.translationTarget',?${offset === null ? '' : ",'$.translationOffset',?"})
+    WHERE x_post_id=?`).run(translation,language,stamp,target,...(offset===null?[]:[offset]),key);
 }

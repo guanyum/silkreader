@@ -1,3 +1,4 @@
+import * as i18n from '../web/src/i18n.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -20,7 +21,7 @@ function harness(fetch) {
   };
   runInNewContext(code, {
     module, fetch, AbortController, AbortSignal, queueMicrotask,
-    require: name => name === 'react' ? hooks : name === 'react/jsx-runtime' ? runtime : {},
+    require: name => name === '../i18n.ts' ? i18n : name === 'react' ? hooks : name === 'react/jsx-runtime' ? runtime : {},
   });
   const html = () => renderToStaticMarkup(module.exports.SystemVersion());
   assert.match(html(), /当前版本.*读取中/);

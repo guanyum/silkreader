@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useSyncExternalStore } from 'react';
 import type { Post } from '../App';
 import { currentTrack, listeningRevision, ListeningTrack, mediaTime, notifyListening, subscribeListening } from '../lib/listening';
@@ -47,7 +48,7 @@ export function PodcastPlayback({ post }: { post: Post }) {
     <section
       data-post-swipe-ignore
       data-current-podcast-player={selected || undefined}
-      aria-label="小宇宙播放器"
+      aria-label={t('小宇宙播放器')}
       className="relative z-10 mt-3 rounded-2xl border border-border bg-muted/30 px-3 py-2"
       onClick={(e) => e.stopPropagation()}
     >
@@ -56,7 +57,7 @@ export function PodcastPlayback({ post }: { post: Post }) {
           <button
             type="button"
             className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-label={playing ? '暂停单集' : '播放单集'}
+            aria-label={playing ? t('暂停单集') : t('播放单集')}
             onClick={() => playing ? track.pause() : void playPodcast(post)}
           >
             {playing ? <Pause size={17} /> : <Play size={17} />}
@@ -65,12 +66,12 @@ export function PodcastPlayback({ post }: { post: Post }) {
           <Headphones size={18} />
         )}
         <span className="min-w-0 flex-1">
-          {media.playback === 'trial' ? '小宇宙 · 试听' : media.audioUrl ? '小宇宙' : '暂无公开音频'}
+          {media.playback === 'trial' ? t('小宇宙 · 试听') : media.audioUrl ? t('小宇宙') : t('暂无公开音频')}
         </span>
         {media.audioUrl && (
           <select
             className="rounded-full bg-muted px-2 py-1 text-xs"
-            aria-label="播放倍速"
+            aria-label={t('播放倍速')}
             value={speed()}
             onChange={(e) => {
               const rate = Number(e.target.value);
@@ -95,7 +96,7 @@ export function PodcastPlayback({ post }: { post: Post }) {
         <div className="mt-1 flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
           <span>{mediaTime(current)}</span>
           <input
-            aria-label="播放进度"
+            aria-label={t('播放进度')}
             className="min-w-0 flex-1 accent-primary"
             type="range"
             min={0}

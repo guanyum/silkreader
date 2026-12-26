@@ -15,7 +15,7 @@ export type SetupCapture = {
   message: string
   runId?: number
 }
-export type SetupStatus =
+export type SetupStatus = { languages?: import('./languages.ts').LanguageSettings } & (
   | { required: false }
   | {
       required: true
@@ -27,3 +27,4 @@ export type SetupStatus =
       sources: SetupSource[]
       capture?: SetupCapture
     }
+)

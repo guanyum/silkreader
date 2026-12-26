@@ -60,15 +60,6 @@ type YoutubeOptions = {
 };
 
 export const youtubeSchema = `
-  CREATE TABLE IF NOT EXISTS youtube_subscriptions(
-    source_id INTEGER PRIMARY KEY REFERENCES crawl_sources(id),
-    identifier TEXT NOT NULL, channel_id TEXT, uploads_id TEXT, channel_checked_at TEXT,
-    enabled_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
-    pending_ids_json TEXT NOT NULL DEFAULT '[]', last_check_at TEXT, last_error TEXT,
-    avatar_url TEXT, avatar_checked_at TEXT
-  );
-  CREATE INDEX IF NOT EXISTS idx_youtube_channel_id ON youtube_subscriptions(channel_id);
-  CREATE INDEX IF NOT EXISTS idx_youtube_channel_identifier ON youtube_subscriptions(identifier);
   CREATE TABLE IF NOT EXISTS youtube_videos(
     post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
     video_id TEXT NOT NULL UNIQUE, checked_at TEXT NOT NULL
@@ -84,7 +75,7 @@ export const youtubeSchema = `
   );
 `;
 
-const sourceColumns = `y.manual,y.from_account AS account,s.id,s.name,s.enabled,s.category,y.identifier,y.channel_id AS channelId,y.uploads_id AS uploadsId,
+const sourceColumns = `y.manual,y.from_account AS account,s.id,coalesce(y.name,s.name) AS name,s.enabled,coalesce(y.category,'') AS category,y.identifier,y.channel_id AS channelId,y.uploads_id AS uploadsId,
   y.channel_checked_at AS channelCheckedAt,y.pending_ids_json AS pendingIds,y.enabled_at AS enabledAt,y.revision,y.last_check_at AS lastCheckAt,
   y.avatar_url AS avatarUrl,y.avatar_checked_at AS avatarCheckedAt`;
 
@@ -156,7 +147,8 @@ export function createYouTubeSources(options: YoutubeOptions) {
   const { db, immediate } = options;
   const instanceId = options.instanceId ?? 2;
   if (!Number.isSafeInteger(instanceId) || instanceId <= 0) throw Error('采集器编号无效');
-  const sourceFrom = `FROM youtube_subscriptions y JOIN crawl_sources s ON s.id=y.source_id AND s.collector_instance_id=${instanceId}`;
+  const sourceFrom = `FROM youtube_sources y JOIN crawl_sources s ON s.id=y.source_id AND s.collector_instance_id=${instanceId}`;
+  const subscribed = 's.deleted_at IS NULL AND (s.manual=1 OR s.from_account=1)';
   const accountKey = 'youtube_account_status' + (instanceId === 2 ? '' : ':' + instanceId);
   const now = options.now ?? (() => new Date());
   const router = new Hono();
@@ -178,34 +170,50 @@ export function createYouTubeSources(options: YoutubeOptions) {
     // Old collectors omit this field. Explicit null means Google returned no image.
     const url = youtubeAvatarImageUrl(value);
     if (value !== null && !url) return;
-    db.prepare(`UPDATE youtube_subscriptions SET avatar_url=?,avatar_checked_at=?
-      WHERE source_id=? AND (avatar_checked_at IS NULL OR avatar_checked_at<?)`)
+    db.prepare(`UPDATE subscriptions SET avatar_url=?,avatar_checked_at=?
+      WHERE id=(SELECT subscription_id FROM crawl_sources WHERE id=?) AND (avatar_checked_at IS NULL OR avatar_checked_at<?)`)
       .run(url, checkedAt, sourceId, checkedAt);
   }
 
-  const pendingSql = `s.category='' AND EXISTS (
-    SELECT 1 FROM posts p WHERE p.first_source_id=s.id AND p.x_post_id GLOB 'yt:*' AND p.category='待分类')`;
+  // Older videos may only carry first_source_id. Direct search/history
+  // captures instead have the channel id in youtube_videos.
+  const pendingSql = `y.category IS NULL AND (
+    EXISTS(SELECT 1 FROM crawl_sources q JOIN posts p ON p.first_source_id=q.id
+      WHERE q.subscription_id=s.subscription_id AND p.x_post_id GLOB 'yt:*' AND p.category='待分类')
+    OR EXISTS(SELECT 1 FROM youtube_videos v JOIN posts p ON p.id=v.post_id
+      WHERE v.channel_id=y.channel_id AND p.category='待分类'))`;
   const pendingCount = () =>
-    db
-      .prepare(
-        `SELECT count(*) AS count ${sourceFrom}
-    WHERE s.deleted_at IS NULL AND ${pendingSql}`,
-      )
+    db.prepare(`SELECT count(*) AS count ${sourceFrom} WHERE ${subscribed} AND ${pendingSql}`)
       .get()!.count as number;
 
   function setCategory(id: number, category: string, stamp: string) {
-    db.prepare('UPDATE crawl_sources SET category=?,updated_at=? WHERE id=?').run(category, stamp, id);
-    db.prepare(
-      `UPDATE posts SET category=?,updated_at=? WHERE first_source_id=?
-      AND x_post_id GLOB 'yt:*' AND category='待分类'`,
-    ).run(category, stamp, id);
+    const sub=db.prepare(`UPDATE subscriptions SET category=?,updated_at=?
+      WHERE id=(SELECT subscription_id FROM crawl_sources WHERE id=?) RETURNING id,external_id`)
+      .get(category.trim()||null,stamp,id)!;
+    if (!category.trim()) return;
+    db.prepare(`UPDATE posts SET category=?,updated_at=? WHERE x_post_id GLOB 'yt:*' AND category='待分类'
+      AND first_source_id IN (SELECT id FROM crawl_sources WHERE subscription_id=?)`).run(category,stamp,sub.id);
+    if(sub.external_id) db.prepare(`UPDATE posts SET category=?,updated_at=? WHERE category='待分类'
+      AND id IN (SELECT post_id FROM youtube_videos WHERE channel_id=?)`).run(category,stamp,sub.external_id);
   }
 
   router.get('/pending', (c) => c.json({ count: pendingCount() }));
+  // Resolve missing account names locally until the channel metadata arrives.
+  // Don't use a handle or a similar name to associate videos with a channel.
+  const displayName = `coalesce(nullif(nullif(trim(y.name),''),y.channel_id),
+    nullif(nullif(trim(s.name),''),y.channel_id),
+    (SELECT trim(p.author_name) FROM youtube_videos v JOIN posts p ON p.id=v.post_id
+      WHERE v.channel_id=y.channel_id AND trim(p.author_name)<>'' AND trim(p.author_name)<>y.channel_id
+      ORDER BY v.post_id DESC LIMIT 1),s.name)`;
+  // Match the pending/category paths, deduplicating before taking the newest three.
   const recentTitles = `(SELECT json_group_array(title) FROM (
     SELECT json_extract(p.body_rich_json,'$.text') AS title
-    FROM posts p WHERE p.first_source_id=s.id AND p.x_post_id GLOB 'yt:*'
-    ORDER BY p.published_at DESC,p.id DESC LIMIT 3))`;
+    FROM posts p WHERE p.id IN (
+      SELECT v.post_id FROM youtube_videos v WHERE v.channel_id=y.channel_id
+      UNION
+      SELECT h.id FROM crawl_sources q JOIN posts h ON h.first_source_id=q.id
+        WHERE q.subscription_id=s.subscription_id AND h.x_post_id GLOB 'yt:*'
+    ) ORDER BY p.published_at DESC,p.id DESC LIMIT 3))`;
   router.get('/:id/titles', (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: '频道 ID 无效' }, 400);
@@ -218,8 +226,8 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const term = c.req.query('q')?.trim().toLowerCase();
     if (!term) return c.json({ ids: [] });
     // Keep the same literal, Unicode-aware substring match as the category page.
-    const rows = db.prepare(`SELECT s.id,s.name,s.source_url AS url,${recentTitles} AS titles
-      ${sourceFrom} WHERE s.deleted_at IS NULL`).all();
+    const rows = db.prepare(`SELECT s.id,${displayName} AS name,s.source_url AS url,${recentTitles} AS titles
+      ${sourceFrom} WHERE ${subscribed}`).all();
     const ids = rows.filter(row => [row.name, row.url, ...JSON.parse(String(row.titles))]
       .some(value => typeof value === 'string' && value.toLowerCase().includes(term)))
       .map(row => row.id);
@@ -229,12 +237,12 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const includeTitles = c.req.query('summary') !== '1';
     const sources = db
       .prepare(
-        `SELECT s.id,s.name,s.category,s.source_url AS url,s.enabled,y.manual,y.from_account AS account,
+        `SELECT s.id,${displayName} AS name,coalesce(y.category,'') AS category,s.source_url AS url,s.enabled,y.manual,y.from_account AS account,
       y.channel_id IS NOT NULL AS resolved,y.last_check_at AS lastCheckAt,y.last_error AS lastError,
       COALESCE(y.channel_id,CASE WHEN y.identifier GLOB 'UC*' THEN y.identifier END) AS channelId,
       y.avatar_url AS avatarUrl,y.avatar_checked_at AS avatarCheckedAt,
       (${pendingSql}) AS pending${includeTitles ? `, ${recentTitles} AS titles` : ''}
-      ${sourceFrom} WHERE s.deleted_at IS NULL ORDER BY pending DESC,s.id DESC`,
+      ${sourceFrom} WHERE ${subscribed} ORDER BY pending DESC,s.id DESC`,
       )
       .all() as (Pick<Source, 'id' | 'avatarUrl' | 'avatarCheckedAt'> & {
         manual: number; account: number; pending: number; enabled: number; resolved: number; titles?: string;
@@ -257,19 +265,26 @@ export function createYouTubeSources(options: YoutubeOptions) {
   });
 
   function createSource(identifier: string, url: string, category: string, stamp: string, manual: boolean) {
-    const key = randomUUID();
-    const insert = db
-      .prepare(
-        `INSERT INTO crawl_sources(collector_instance_id,source_key,kind,name,source_url,x_list_id,enabled,category,created_at,updated_at)
-      VALUES(${instanceId},?,'youtube_channel',?,?,?,1,?,?,?)`,
-      )
-      .run(key, identifier, url, `youtube:${key}`, category, stamp, stamp);
-    const id = Number(insert.lastInsertRowid);
-    db.prepare(
-      `INSERT INTO youtube_subscriptions(source_id,identifier,enabled_at,manual,from_account)
-      VALUES(?,?,?,?,?)`,
-    ).run(id, identifier, stamp, Number(manual), Number(!manual));
+    const key = randomUUID(), channelId=youtubeChannelId.test(identifier)?identifier:null;
+    const existing=channelId
+      ? db.prepare("SELECT id FROM subscriptions WHERE platform='youtube' AND external_id=?").get(channelId)
+      : db.prepare("SELECT id FROM subscriptions WHERE platform='youtube' AND identifier=? COLLATE NOCASE AND external_id IS NULL").get(identifier);
+    const subscriptionId=existing?.id??db.prepare(`INSERT INTO subscriptions(platform,external_id,identifier,created_at,updated_at)
+      VALUES('youtube',?,?,?,?)`).run(channelId,identifier,stamp,stamp).lastInsertRowid;
+    const id = Number(db.prepare(`INSERT INTO crawl_sources(collector_instance_id,source_key,kind,name,source_url,x_list_id,
+      enabled,subscription_id,enabled_at,manual,from_account,created_at,updated_at)
+      VALUES(?,?,'youtube_channel',?,?,?,1,?,?,?,?,?,?)`)
+      .run(instanceId,key,identifier,url,`youtube:${key}`,subscriptionId,stamp,+manual,+!manual,stamp,stamp).lastInsertRowid);
+    db.prepare('INSERT INTO crawl_progress(source_id,updated_at) VALUES(?,?)').run(id,stamp);
+    if(manual) setCategory(id,category,stamp);
     return id;
+  }
+
+  function changeEnabled(id: number, enabled: boolean, stamp: string) {
+    if (!enabled) cancelChannelRefresh(id, stamp);
+    db.prepare(`UPDATE crawl_sources SET enabled=?,updated_at=?,source_version=source_version+1,
+      enabled_at=CASE WHEN ? THEN ? ELSE enabled_at END WHERE id=?`).run(+enabled,stamp,+enabled,stamp,id);
+    db.prepare("UPDATE crawl_progress SET last_error=NULL,pending_ids_json='[]',checked_at=NULL WHERE source_id=?").run(id);
   }
 
   router.post('/', async (c) => {
@@ -278,24 +293,33 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const parsed = plainObject(input) ? parseYouTubeChannel(input.channel) : null;
     const category = plainObject(input) ? input.category : undefined;
     if (!parsed) return c.json({ error: '请输入 YouTube 频道链接或 @handle。' }, 400);
-    if (typeof category !== 'string' || !options.categories().includes(category))
-      return c.json({ error: '请选择有效的默认分类。' }, 400);
+    const author = plainObject(input) && input.fromAuthor === true ? input : undefined;
     return immediate(() => {
-      const count = db.prepare(`SELECT count(*) n ${sourceFrom} WHERE s.deleted_at IS NULL AND y.manual=1`).get()!.n;
-      if (Number(count) >= maxManualYouTubeChannels) return c.json({ error: '手动订阅最多 100 个频道。' }, 409);
       const existing = db
         .prepare(
           `SELECT ${sourceColumns} ${sourceFrom} WHERE s.deleted_at IS NULL
         AND (y.identifier=? OR y.channel_id=?)`,
         )
         .get(parsed.identifier, parsed.identifier) as Source | undefined;
-      if (plainObject(input)&&input.fromAuthor===true&&(existing?.account||currentMembership.has(parsed.identifier)))return c.json({error:'已通过账号订阅该频道'},409)
-      if (existing?.manual) return c.json({ error: '这个频道已经添加。' }, 409);
+      const pausedId = existing && !existing.enabled && (existing.manual || existing.account) ? existing.id : undefined;
+      if (author && author.resumeSourceId !== pausedId)
+        return c.json({ error: '频道采集状态已变化，请刷新后重试' }, 409);
       const stamp = now().toISOString();
+      // Reactivation consumes no additional slot and preserves the saved category.
+      if (existing?.manual) {
+        if (!author || !pausedId) return c.json({ error: '这个频道已经添加。' }, 409);
+        changeEnabled(existing.id, true, stamp);
+        return c.json({ id: existing.id, manual: true, account: !!existing.account, enabled: true });
+      }
+      if (typeof category !== 'string' || !options.categories().includes(category))
+        return c.json({ error: '请选择有效的默认分类。' }, 400);
+      const count = db.prepare(`SELECT count(*) n ${sourceFrom} WHERE s.deleted_at IS NULL AND y.manual=1`).get()!.n;
+      if (Number(count) >= maxManualYouTubeChannels) return c.json({ error: '手动订阅最多 100 个频道。' }, 409);
       const id = existing?.id ?? createSource(parsed.identifier, parsed.url, category, stamp, true);
       if (existing) {
-        db.prepare('UPDATE youtube_subscriptions SET manual=1 WHERE source_id=?').run(id);
+        db.prepare('UPDATE crawl_sources SET manual=1 WHERE id=?').run(id);
         setCategory(id, category, stamp);
+        if (author && !existing.enabled) changeEnabled(id, true, stamp);
       }
       return c.json(
         {
@@ -303,7 +327,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
           name: existing?.name ?? parsed.identifier,
           category,
           url: parsed.url,
-          enabled: existing ? !!existing.enabled : true,
+          enabled: !!author || !existing || !!existing.enabled,
           manual: true,
           account: !!existing?.account,
           resolved: !!existing?.channelId,
@@ -321,11 +345,12 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const input: unknown = await c.req.json().catch(() => null);
     if (!Number.isSafeInteger(id) || !plainObject(input)) return c.json({ error: '频道无效' }, 400);
     if ('category' in input) {
-      const category = input.category;
-      if ('enabled' in input || typeof category !== 'string' || !options.categories().includes(category))
+      const category = input.category===null ? "" : typeof input.category==="string" ? input.category.trim() : input.category;
+      if ('enabled' in input || typeof category !== 'string' || category && !options.categories().includes(category))
         return c.json({ error: '请选择有效的默认分类。' }, 400);
       return immediate(() => {
-        if (!sourceById(id)) return c.json({ error: '频道不存在' }, 404);
+        const source=sourceById(id);
+        if (!source || !(source.manual||source.account)) return c.json({ error: '频道不存在' }, 404);
         setCategory(id, category, now().toISOString());
         return c.json({ id, category });
       });
@@ -335,15 +360,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
     return immediate(() => {
       const source = sourceById(id);
       if (!source) return c.json({ error: '频道不存在' }, 404);
-      if (Boolean(source.enabled) !== enabled) {
-        const stamp = now().toISOString();
-        if (!enabled) cancelChannelRefresh(id, stamp);
-        db.prepare('UPDATE crawl_sources SET enabled=?,updated_at=? WHERE id=?').run(Number(enabled), stamp, id);
-        db.prepare(
-          `UPDATE youtube_subscriptions SET revision=revision+1,last_error=NULL,
-          enabled_at=CASE WHEN ? THEN ? ELSE enabled_at END,pending_ids_json='[]',last_check_at=NULL WHERE source_id=?`,
-        ).run(Number(enabled), stamp, id);
-      }
+      if (Boolean(source.enabled) !== enabled) changeEnabled(id, enabled, now().toISOString());
       return c.json({ id, enabled });
     });
   });
@@ -354,13 +371,13 @@ export function createYouTubeSources(options: YoutubeOptions) {
       const source = sourceById(id);
       if (!source?.manual) return c.json({ error: '手动订阅不存在' }, 404);
       if (source.account) {
-        db.prepare('UPDATE youtube_subscriptions SET manual=0 WHERE source_id=?').run(id);
+        db.prepare('UPDATE crawl_sources SET manual=0 WHERE id=?').run(id);
         return c.json({ id, deleted: false });
       }
       const stamp = now().toISOString();
       cancelChannelRefresh(id, stamp);
-      db.prepare('UPDATE crawl_sources SET enabled=0,deleted_at=?,updated_at=? WHERE id=?').run(stamp, stamp, id);
-      db.prepare(`UPDATE youtube_subscriptions SET revision=revision+1,pending_ids_json='[]' WHERE source_id=?`).run(
+      db.prepare(`UPDATE crawl_sources SET enabled=0,manual=0,source_version=source_version+1,deleted_at=?,updated_at=?,x_list_id='removed-youtube:'||id WHERE id=?`).run(stamp, stamp, id);
+      db.prepare(`UPDATE crawl_progress SET pending_ids_json='[]' WHERE source_id=?`).run(
         id,
       );
       return c.json({ id, deleted: true });
@@ -381,33 +398,21 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const stale = db.prepare('SELECT video_id AS id FROM youtube_videos WHERE checked_at<=?').all(cutoff) as {
       id: string;
     }[];
-    const staleChannels = db
-      .prepare('SELECT 1 FROM youtube_subscriptions WHERE channel_checked_at<=? LIMIT 1')
-      .get(cutoff);
-    const staleAvatars = db.prepare('SELECT 1 FROM youtube_subscriptions WHERE avatar_url IS NOT NULL AND avatar_checked_at<=? LIMIT 1').get(cutoff);
-    if (stale.length === 0 && !staleChannels && !staleAvatars) return;
+    const staleChannels=db.prepare("SELECT 1 FROM subscriptions WHERE platform='youtube' AND (channel_checked_at<=? OR (avatar_url IS NOT NULL AND avatar_checked_at<=?)) LIMIT 1").get(cutoff,cutoff);
+    if (!stale.length && !staleChannels) return;
     immediate(() => {
       for (const { id } of stale) purgeVideo(id);
-      if (staleAvatars) db.prepare('UPDATE youtube_subscriptions SET avatar_url=NULL WHERE avatar_url IS NOT NULL AND avatar_checked_at<=?').run(cutoff);
-      // Keep the stable channel ID as the subscription key when clearing stale display metadata.
-      db.prepare(
-        `UPDATE youtube_subscriptions SET identifier=channel_id WHERE channel_checked_at<=? AND channel_id IS NOT NULL`,
-      ).run(cutoff);
-      db.prepare(
-        `UPDATE crawl_sources SET name=(SELECT y.identifier FROM youtube_subscriptions y WHERE y.source_id=crawl_sources.id)
-        WHERE id IN (SELECT source_id FROM youtube_subscriptions WHERE channel_checked_at<=?)`,
-      ).run(cutoff);
-      db.prepare(
-        `UPDATE youtube_subscriptions SET channel_id=NULL,uploads_id=NULL,channel_checked_at=NULL,pending_ids_json='[]'
-        WHERE channel_checked_at<=?`,
-      ).run(cutoff);
+      db.prepare("UPDATE subscriptions SET avatar_url=NULL WHERE platform='youtube' AND avatar_url IS NOT NULL AND avatar_checked_at<=?").run(cutoff);
+      db.prepare(`UPDATE crawl_progress SET pending_ids_json='[]' WHERE source_id IN
+        (SELECT source_id FROM youtube_sources WHERE channel_checked_at<=?)`).run(cutoff);
+      db.prepare(`UPDATE crawl_sources SET name=(SELECT external_id FROM subscriptions WHERE id=subscription_id)
+        WHERE subscription_id IN (SELECT id FROM subscriptions WHERE platform='youtube' AND external_id IS NOT NULL AND channel_checked_at<=?)`).run(cutoff);
+      // Expiration invalidates metadata but never releases a stable identity.
+      db.prepare(`UPDATE subscriptions SET identifier=external_id,name=NULL,uploads_id=NULL,channel_checked_at=NULL
+        WHERE platform='youtube' AND external_id IS NOT NULL AND channel_checked_at<=?`).run(cutoff);
     });
   }
 
-  // Keep membership in memory for subscribed channels with no local source
-  // yet. Only the collector persists the complete list. Store counters and
-  // membership of sources already used in Silk, never OAuth credentials.
-  let currentMembership=new Set<string>()
   function account(input: Record<string, unknown>) {
     const ids = input.channelIds;
     if (
@@ -418,19 +423,27 @@ export function createYouTubeSources(options: YoutubeOptions) {
       return null;
     const active = new Set(ids);
     return immediate(() => {
+      const stamp = now().toISOString();
       if (input.failed !== true) {
-        currentMembership=active
-        const change = db.prepare('UPDATE youtube_subscriptions SET from_account=? WHERE source_id=?');
-        for (const row of db
-          .prepare(
-            `SELECT y.source_id,COALESCE(y.channel_id,y.identifier) AS channel_id,y.from_account ${sourceFrom} WHERE s.deleted_at IS NULL`,
-          )
-          .all()) {
-          const next = Number(active.has(row.channel_id));
-          if (row.from_account !== next) change.run(next, row.source_id);
+        const missing=new Set(active)
+        const change=db.prepare('UPDATE crawl_sources SET from_account=? WHERE id=?')
+        for(const row of db.prepare(`SELECT s.id,y.channel_id,s.manual,s.from_account ${sourceFrom}
+          WHERE s.deleted_at IS NULL AND y.channel_id IS NOT NULL`).all()) {
+          const next=Number(missing.delete(String(row.channel_id)))
+          if(row.from_account!==next) {
+            change.run(next,row.id)
+            if(!next&&!row.manual) {
+              cancelChannelRefresh(Number(row.id),stamp)
+              db.prepare('UPDATE crawl_sources SET source_version=source_version+1 WHERE id=?').run(row.id)
+            }
+          }
+        }
+        // Keep the complete successful account snapshot even without videos.
+        for(const id of missing) {
+          const since=plainObject(input.channelSince)?date(input.channelSince[id]):null
+          createSource(id,'https://www.youtube.com/channel/'+id,'',since&&since<=stamp?since:stamp,false)
         }
       }
-      const stamp = now().toISOString();
       const status = {
         count: input.failed === true ? readYoutubeAccount(db, accountKey)?.count ?? 0 : active.size,
         failed: input.failed === true,
@@ -446,8 +459,43 @@ export function createYouTubeSources(options: YoutubeOptions) {
     });
   }
 
-  // Resolve handles to a canonical source before scanning. An account-only
-  // channel acquires its first server row only when there is a video to report.
+  // A pending handle can be referenced by multiple instances. A verified
+  // resolution migrates them together, preserving each instance's settings,
+  // progress, jobs and historical source ids.
+  function bindChannel(sourceId:number,channelId:string,title:string,uploadsId:string,stamp:string) {
+    const previous=db.prepare(`SELECT u.id,u.external_id,u.category FROM crawl_sources s
+      JOIN subscriptions u ON u.id=s.subscription_id WHERE s.id=?`).get(sourceId)!;
+    if(previous.external_id && previous.external_id!==channelId) throw Error('频道身份不匹配');
+    const target=db.prepare("SELECT id,category FROM subscriptions WHERE platform='youtube' AND external_id=?").get(channelId);
+    let resolved=sourceId;
+    if(target && target.id!==previous.id) {
+      const rows=db.prepare(`SELECT s.id,s.manual,s.deleted_at,s.collector_instance_id FROM crawl_sources s WHERE subscription_id=?`)
+        .all(previous.id);
+      for(const source of rows) {
+        const current=db.prepare(`SELECT id,enabled,source_version revision FROM crawl_sources
+          WHERE subscription_id=? AND collector_instance_id=? AND deleted_at IS NULL
+          ORDER BY (manual OR from_account) DESC,id DESC LIMIT 1`).get(target.id,source.collector_instance_id);
+        if(current&&source.manual&&!source.deleted_at) {
+          db.prepare('UPDATE crawl_sources SET manual=1 WHERE id=?').run(current.id);
+          db.prepare(`UPDATE crawl_sources SET enabled=0,manual=0,from_account=0,deleted_at=?,updated_at=?,
+            source_version=source_version+1,x_list_id='merged-youtube:'||id WHERE id=?`).run(stamp,stamp,source.id);
+          moveChannelRefresh(Number(source.id),current as Pick<Source,'id'|'enabled'|'revision'>,stamp);
+          if(source.id===sourceId)resolved=Number(current.id);
+        }
+        db.prepare('UPDATE crawl_sources SET subscription_id=? WHERE id=?').run(target.id,source.id);
+      }
+      db.prepare('DELETE FROM subscriptions WHERE id=?').run(previous.id);
+    }
+    const objectId=target?.id??previous.id;
+    db.prepare(`UPDATE subscriptions SET external_id=?,name=?,uploads_id=?,channel_checked_at=?,updated_at=? WHERE id=?`)
+      .run(channelId,title,uploadsId,stamp,stamp,objectId);
+    db.prepare('UPDATE crawl_sources SET name=?,updated_at=? WHERE id=?').run(title,stamp,resolved);
+    if(!previous.external_id && (target?.category||previous.category))
+      setCategory(resolved,String(target?.category||previous.category),stamp);
+    return resolved;
+  }
+
+  // Only a successful membership snapshot may create an account source.
   function prepare(input: Record<string, unknown>) {
     const { channelId, uploadsId } = input;
     const title = text(input.title, 200),
@@ -477,7 +525,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         )
         .get(channelId, channelId) as Source | undefined;
       const stamp = now().toISOString();
-      if (!existing && !manual && input.account !== true) return { stale: true };
+      if ((!manual && !existing?.account) || (manual && !manual.enabled)) return { stale: true };
       if (input.refreshRunId !== undefined) {
         // A delayed handle lookup must not bind a paused, removed or re-leased source.
         if (!manual?.enabled || manual.identifier !== input.handle ||
@@ -486,33 +534,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
             WHERE source_id=? AND run_id=? AND revision=? AND lease=? AND lease_until>?`)
             .get(manual.id, Number(input.refreshRunId), manual.revision, input.lease, stamp)) return { stale: true };
       }
-      const id =
-        existing?.id ??
-        manual?.id ??
-        createSource(channelId, 'https://www.youtube.com/channel/' + channelId, '', enabledAt, false);
-      if (manual && existing && manual.id !== id) {
-        if (!existing.manual) {
-          db.prepare('UPDATE youtube_subscriptions SET manual=1 WHERE source_id=?').run(id);
-          // The manual source may have lost its default while its handle was unresolved.
-          // Keep any account assignment and pending videos intact in that case.
-          if (manual.category) setCategory(id, manual.category, stamp);
-        }
-        db.prepare('UPDATE crawl_sources SET enabled=0,deleted_at=?,updated_at=? WHERE id=?').run(
-          stamp,
-          stamp,
-          manual.id,
-        );
-        // Keep the temporary author URL usable across consolidation. Explicitly
-        // removed manual sources do not carry this merged-row marker.
-        db.prepare('UPDATE youtube_subscriptions SET revision=revision+1,manual=0,channel_id=? WHERE source_id=?')
-          .run(channelId, manual.id);
-        moveChannelRefresh(manual.id, existing, stamp);
-      }
-      db.prepare(
-        `UPDATE youtube_subscriptions SET channel_id=?,uploads_id=?,channel_checked_at=?,
-        from_account=CASE WHEN ? THEN 1 ELSE from_account END WHERE source_id=?`,
-      ).run(channelId, uploadsId, stamp, Number(input.account === true), id);
-      db.prepare('UPDATE crawl_sources SET name=?,updated_at=? WHERE id=?').run(title, stamp, id);
+      const id=bindChannel(manual?.id??existing!.id,channelId,title,uploadsId,stamp);
       updateAvatar(id, input.avatarUrl, stamp);
       const source = sourceById(id)!;
       if (input.refreshRunId !== undefined && channelRefreshStatus(id).runId !== input.refreshRunId)
@@ -531,7 +553,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const cutoff = new Date(now().getTime() - 25 * day).toISOString();
     const sources = db
       .prepare(
-        `SELECT ${sourceColumns} ${sourceFrom} WHERE s.deleted_at IS NULL ${includeInactive ? '' : 'AND s.enabled=1 AND y.manual=1'} ORDER BY s.id`,
+        `SELECT ${sourceColumns} ${sourceFrom} WHERE ${subscribed} ${includeInactive ? '' : 'AND s.enabled=1 AND y.manual=1'} ORDER BY s.id`,
       )
       .all() as Source[];
     const owned = `EXISTS (SELECT 1 FROM posts p JOIN crawl_sources cs ON cs.id=p.first_source_id
@@ -566,7 +588,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
   const missingFormat = (scan = false) => `FROM posts p ${scan ? 'INDEXED BY idx_posts_media_platform' : ''}
     JOIN youtube_videos v ON v.post_id=p.id
     JOIN crawl_sources cs ON cs.id=p.first_source_id
-    LEFT JOIN youtube_subscriptions y ON y.source_id=cs.id
+    LEFT JOIN youtube_sources y ON y.source_id=cs.id
     WHERE p.media_type=${mediaTypes.long} AND p.platform='youtube' AND ${ownsVideo}
       AND cs.deleted_at IS NULL AND (cs.enabled=1 OR cs.source_key='system-context-posts')
       AND p.x_post_id='yt:'||v.video_id AND coalesce(v.channel_id,y.channel_id) IS NOT NULL
@@ -673,6 +695,11 @@ export function createYouTubeSources(options: YoutubeOptions) {
             !youtubeChannelId.test(avatar.channelId)) continue;
         const source = sourceById(Number(avatar.sourceId));
         if (!source || source.revision !== avatar.revision || (source.channelId ?? source.identifier) !== avatar.channelId) continue;
+        const title = text(avatar.title, 200);
+        if (title && title !== avatar.channelId && (!source.avatarCheckedAt || source.avatarCheckedAt <= checkedAt)) {
+          db.prepare(`UPDATE subscriptions SET name=?,updated_at=? WHERE platform='youtube' AND external_id=?
+            AND (name IS NULL OR trim(name)='' OR name=external_id)`).run(title, stamp, avatar.channelId);
+        }
         updateAvatar(source.id, avatar.avatarUrl, checkedAt);
       }
       return { accepted: true };
@@ -782,7 +809,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
       .prepare(
         `SELECT ${sourceColumns},s.deleted_at AS deletedAt ${sourceFrom}
       WHERE (y.channel_id=? OR (y.channel_id IS NULL AND y.identifier=?))
-      AND (? OR s.deleted_at IS NULL) ORDER BY s.deleted_at IS NULL DESC,s.id DESC LIMIT 1`,
+      AND (? OR (${subscribed})) ORDER BY (${subscribed}) DESC,s.id DESC LIMIT 1`,
       )
       .get(channelId, channelId, Number(includeRemoved)) as (Source & { deletedAt: string | null }) | undefined;
   }
@@ -791,7 +818,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const source = sourceById(id);
     if (source) return source.manual ? source : undefined;
     const merged = db.prepare(`SELECT y.channel_id AS channelId ${sourceFrom}
-      WHERE s.id=? AND s.deleted_at IS NOT NULL AND y.manual=0 AND y.identifier GLOB '@*'`).get(id);
+      WHERE s.id=? AND s.deleted_at IS NOT NULL AND y.manual=0 AND (s.x_list_id LIKE 'merged-youtube:%' OR (y.identifier GLOB '@*' AND s.x_list_id NOT LIKE 'removed-youtube:%'))`).get(id);
     if (typeof merged?.channelId !== 'string') return;
     const target = channelSource(merged.channelId);
     return target?.manual ? target : undefined;
@@ -823,9 +850,10 @@ export function createYouTubeSources(options: YoutubeOptions) {
     const channelId = c.req.param('channelId');
     const source = channelByRef(channelId, true);
     if (!source) return c.json({ error: '频道不存在' }, 404);
-    const removed = 'deletedAt' in source && !!source.deletedAt;
+    const removed = !source.manual && !source.account || 'deletedAt' in source && !!source.deletedAt;
     return c.json({
       id: source.id,
+      collectorInstanceId: instanceId,
       ...(youtubeManualSourceId(channelId) ? { channelId: resolvedChannel(source), handle: source.identifier } : {}),
       name: source.name,
       category: source.category,
@@ -914,7 +942,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
       finishChannelRefresh(id, state.runId, stamp, 0, 0, 'CHANNEL_PAUSED');
   }
 
-  function moveChannelRefresh(from: number, target: Source, stamp: string) {
+  function moveChannelRefresh(from: number, target: Pick<Source,'id'|'enabled'|'revision'>, stamp: string) {
     const prior = channelRefreshStatus(from);
     if (typeof prior.runId !== 'number' || !['queued', 'fetching'].includes(String(prior.status))) return;
     if (!target.enabled) return cancelChannelRefresh(from, stamp);
@@ -938,7 +966,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         .prepare(
           `SELECT j.source_id AS sourceId,j.run_id AS runId,j.revision
         FROM youtube_channel_refresh_jobs j JOIN crawl_runs r ON r.id=j.run_id
-        JOIN youtube_subscriptions y ON y.source_id=j.source_id
+        JOIN youtube_sources y ON y.source_id=j.source_id
         WHERE r.collector_instance_id=${instanceId} AND r.status='running' AND (j.lease_until IS NULL OR j.lease_until<=?)
         AND (? OR y.channel_id IS NOT NULL OR y.identifier NOT GLOB '@*')
         ORDER BY r.id LIMIT 1`,
@@ -1024,7 +1052,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
           (v.checked_at<=? OR (? AND v.title_localization_checked<2)) AS due,
           p.body_rich_json AS body
         FROM youtube_videos v JOIN posts p ON p.id=v.post_id
-        LEFT JOIN youtube_subscriptions y ON y.source_id=p.first_source_id
+        LEFT JOIN youtube_sources y ON y.source_id=p.first_source_id
         JOIN crawl_sources cs ON cs.id=p.first_source_id
         WHERE v.video_id=? AND ${ownsVideo}`);
       for (const id of requested) {
@@ -1076,7 +1104,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
     if (startedAt > stamp || Date.parse(startedAt) < Date.parse(stamp) - day) return null;
     return immediate(() => {
       const source = sourceById(id);
-      if (!source?.enabled || revision !== source.revision) return { stale: true };
+      if (!source?.enabled || !(source.account||source.manual) || revision !== source.revision) return { stale: true };
       if (source.lastCheckAt && startedAt < source.lastCheckAt) return { stale: true };
       if (validChannel && source.channelId && source.channelId !== validChannel.id) return { stale: true };
       const duplicate =
@@ -1102,21 +1130,14 @@ export function createYouTubeSources(options: YoutubeOptions) {
           observed++;
           if (storeChannelVideo(video, source, runId, stamp)) inserted++;
         }
-        db.prepare('UPDATE crawl_sources SET name=?,updated_at=? WHERE id=?').run(validChannel.title, stamp, id);
-        updateAvatar(id, channel?.avatarUrl, startedAt);
-        db.prepare(
-          `UPDATE youtube_subscriptions SET channel_id=?,uploads_id=?,channel_checked_at=?,pending_ids_json=?,last_check_at=?,last_error=NULL WHERE source_id=?`,
-        ).run(
-          validChannel.id,
-          validChannel.uploadsId,
-          channel?.fresh === true || !source.channelCheckedAt ? stamp : source.channelCheckedAt,
-          JSON.stringify(pending),
-          startedAt,
-          id,
-        );
+        bindChannel(id,validChannel.id,validChannel.title,validChannel.uploadsId,
+          channel?.fresh===true||!source.channelCheckedAt?stamp:source.channelCheckedAt);
+        updateAvatar(id,channel?.avatarUrl,startedAt);
+        db.prepare('UPDATE crawl_progress SET pending_ids_json=?,checked_at=?,last_error=NULL WHERE source_id=?')
+          .run(JSON.stringify(pending),startedAt,id);
       } else if (error) {
         if (duplicate) db.prepare('UPDATE crawl_sources SET enabled=0,updated_at=? WHERE id=?').run(stamp, id);
-        db.prepare('UPDATE youtube_subscriptions SET last_error=? WHERE source_id=?').run(failureMessages[error], id);
+        db.prepare('UPDATE crawl_progress SET last_error=? WHERE source_id=?').run(failureMessages[error], id);
       }
       const runSource = db
         .prepare(
@@ -1160,7 +1181,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
     router,
     manualChannel,
     pausedSubscriptions() {
-      const rows = db.prepare(`SELECT s.id,s.name,s.source_url AS url,
+      const rows = db.prepare(`SELECT s.id,${displayName} AS name,s.source_url AS url,
         COALESCE(y.channel_id,CASE WHEN y.identifier GLOB 'UC*' THEN y.identifier END) AS channelId,
         y.avatar_url AS avatarUrl,y.avatar_checked_at AS avatarCheckedAt ${sourceFrom}
         WHERE s.deleted_at IS NULL AND s.enabled=0 AND (y.manual=1 OR y.from_account=1)
@@ -1171,7 +1192,6 @@ export function createYouTubeSources(options: YoutubeOptions) {
       }));
     },
     expire,
-    follows: (channel:string)=>currentMembership.has(channel),
     avatarSourceUrl(sourceId: number) {
       const source = sourceById(sourceId);
       return currentAvatar(source?.avatarUrl, source?.avatarCheckedAt, now().getTime());
@@ -1200,7 +1220,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         const prior = db.prepare(`SELECT v.post_id, p.body_rich_json AS body, p.context_only, cs.source_key,
             (${ownsVideo} AND COALESCE(v.channel_id,y.channel_id,y.identifier)=?) AS sameSource
           FROM youtube_videos v JOIN posts p ON p.id=v.post_id JOIN crawl_sources cs ON cs.id=p.first_source_id
-          LEFT JOIN youtube_subscriptions y ON y.source_id=p.first_source_id
+          LEFT JOIN youtube_sources y ON y.source_id=p.first_source_id
           WHERE v.video_id=?`).get(video.channelId, video.id);
         if (prior) {
           // Keep the original post, but honor a changed playback restriction from its collector.
@@ -1212,7 +1232,7 @@ export function createYouTubeSources(options: YoutubeOptions) {
         }
         const source = channelSource(video.channelId) ?? {
           id: Number(db.prepare("SELECT id FROM crawl_sources WHERE source_key='system-context-posts'").get()!.id),
-          category: '',
+          category: String(db.prepare("SELECT category FROM subscriptions WHERE platform='youtube' AND external_id=?").get(video.channelId)?.category??''),
         };
         return insertVideo(video, source, runId, now().toISOString(), kind === 'history' ? 'timeline' : 'search');
       }))

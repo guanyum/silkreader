@@ -89,7 +89,7 @@ export function client(accessToken, transport = fetch) {
   async function user(handle) {
     const username = handle.replace(/^@/, '')
     if (!/^[A-Za-z0-9_]{1,15}$/.test(username)) throw new Error('X 账号格式无效')
-    const { data } = await get('users/by/username/' + username, {}, false)
+    const { data } = await get('users/by/username/' + username, {'user.fields':userFields}, false)
     if (!validId(data?.id) || !data.username) throw new Error('无法确认作者身份')
     return data
   }
@@ -185,9 +185,9 @@ export function client(accessToken, transport = fetch) {
     } while (next && results.size < 30)
     return { results: [...results.values()].slice(0, 30), partial: false }
   }
-  async function author(handle,beforeId) {
+  async function author(handle,beforeId,userId) {
     if (beforeId !== undefined && !validId(beforeId)) throw new Error('无效历史边界')
-    const info = await user(handle)
+    const info = validId(userId) ? {id:userId} : await user(handle)
     const json = await get('users/' + info.id + '/tweets', { max_results: '50', ...(beforeId ? { until_id: beforeId } : {}) })
     if (!json.data?.length && (json.errors?.length || json.meta?.result_count !== 0))
       throw new Error('作者时间线读取失败')
@@ -257,6 +257,7 @@ export function client(accessToken, transport = fetch) {
       throw new ApiError('时间线返回部分主记录', 422)
     const items = await hydrate(response, true)
     const observations = items.map(item => {
+      if (source.kind === 'author' && item.authorId !== target) throw new ApiError('作者身份不匹配',422)
       const { xPostId, publishedAt } = item
       if (!Number.isFinite(Date.parse(publishedAt))) throw new ApiError('X 时间线主记录缺少发布时间', 422)
       const reason = missingReason(item)

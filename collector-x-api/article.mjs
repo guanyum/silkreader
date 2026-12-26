@@ -82,5 +82,5 @@ export function searchCapture(capture) {
   }
   const small = compact(capture)
   if (Buffer.byteLength(JSON.stringify(small)) <= 48000) return small
-  return { links: capture.links.filter(l => l.cardType === 'x_article') }
+  return { ...(capture.authorId ? {authorId:capture.authorId,authorAvatarUrl:capture.authorAvatarUrl} : {}), links: capture.links.filter(l => l.cardType === 'x_article') }
 }

@@ -159,10 +159,6 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
     prune() {
       for (const id of cache.keys()) if (!instanceRow(id)) cache.delete(id)
     },
-    follows(id:number,channel:string) {
-      const source=cache.get(id)?.source
-      return !!source && 'follows' in source && source.follows(channel)
-    },
     forSource(kind: Platform, sourceId: number) {
       const id = Number(
         db.prepare('SELECT collector_instance_id AS id FROM crawl_sources WHERE id=?').get(sourceId)?.id,

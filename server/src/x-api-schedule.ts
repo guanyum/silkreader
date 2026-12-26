@@ -31,12 +31,16 @@ type Hooks = {
   commit: (id: number, stamp: string) => unknown
   enqueue: (runId: number, iid: number, thread: string[], original: string[]) => void
 }
-const select = `SELECT s.id,s.kind,s.source_version,s.x_list_id,s.x_user_id,s.enabled_at,p.checked_at,p.next_attempt_at,
+const select = `SELECT s.id,s.kind,s.source_version,s.x_list_id,u.external_id AS x_user_id,s.enabled_at,p.checked_at,p.next_attempt_at,
   COALESCE(p.resume_post_id,p.committed_post_id) anchor,COALESCE(p.checked_at,p.resume_published_at,p.committed_published_at,s.enabled_at) boundary,
   rs.id rsid,rs.run_id,rs.page_cursor,rs.last_accepted_screen,rs.newest_post_id,rs.candidate_time,rs.raw_count
   FROM crawl_sources s JOIN crawl_progress p ON p.source_id=s.id
+  LEFT JOIN subscriptions u ON u.id=s.subscription_id AND u.platform='x'
   LEFT JOIN crawl_run_sources rs ON rs.source_id=s.id AND rs.status='running' AND s.source_version=rs.source_version
-  WHERE s.enabled=1 AND s.deleted_at IS NULL AND s.collector_instance_id=?`
+  WHERE s.enabled=1 AND s.deleted_at IS NULL AND s.collector_instance_id=?
+    AND (s.kind<>'author' OR (s.manual=1 AND u.external_id IS NOT NULL AND NOT EXISTS(
+      SELECT 1 FROM blocked_authors b WHERE b.x_user_id=u.external_id OR
+        (b.x_user_id IS NULL AND b.author_handle=u.identifier COLLATE NOCASE))))`
 type Row = ReturnType<ReturnType<typeof db.prepare>['all']>[number]
 const retryDelays = [15, 60, 360, 1440].map((minutes) => minutes * 60_000)
 const pendingReasons = new Set(['发帖人资料缺失', '转发原帖缺失或不可见', '转发原作者资料缺失'])
@@ -64,6 +68,7 @@ function wire(row: Row, account: string) {
     enabledAt: row.enabled_at,
     sinceId: row.anchor,
     pendingIds: dueIds(row, Date.now()),
+    checkBeforeRead:true,
   }
 }
 // Page receipts, live rows, deferred IDs and recovered rows share the caller's
@@ -181,13 +186,13 @@ function failureStatus(input: Input, error: string) {
   if (/主记录|翻页游标|有效结果/.test(error)) return 422
   return Number(error.match(/[(（](\d{3})[)）]/)?.[1]) || 0
 }
-function applyGate(iid: number, status: number, retry: unknown, time: number) {
+export function applyGate(iid: number, status: number, retry: unknown, time: number) {
   if (status === 401)
     db.prepare("UPDATE collector_instances SET x_reauth_required=1,auth_status='reauth' WHERE id=?").run(iid)
   if (status !== 402 && status !== 429) return 0
   const until = Number.isSafeInteger(retry) && Number(retry)>time && Number(retry)<8640000000000000 ? Number(retry) : 0
   const next = status === 402 ? Math.max(until,time+60*minute) : until || time+15*minute
-  db.prepare('UPDATE collector_instances SET x_cooldown_until=MAX(COALESCE(x_cooldown_until,0),?) WHERE id=?').run(next,iid)
+  db.prepare('UPDATE collector_instances SET x_cooldown_until=?,x_cooldown_status=? WHERE id=? AND COALESCE(x_cooldown_until,0)<=?').run(next,status,iid,next)
   return next
 }
 
@@ -244,6 +249,9 @@ export function createApiSchedule(hooks: Hooks) {
         sid = Number(input.sourceId),
         page = Number(input.page)
       const row = db.prepare(select + ' AND s.id=?').get(iid, sid)
+      if(input.action==='apiCheck')return {allowed:!!(instance.enabled && !instance.x_reauth_required &&
+        !(Number(instance.x_cooldown_until)>time) && row && row.source_version===input.version &&
+        row.run_id===runId && page===Number(row.last_accepted_screen)+1 && !(Number(row.next_attempt_at)>time))}
       if (!row || row.source_version !== input.version) throw Error('来源已更新')
       const receipt = db
         .prepare(
@@ -330,29 +338,9 @@ export function createApiSchedule(hooks: Hooks) {
         !reached &&
         (total >= limit || (row.kind === 'following' && time - Date.parse(String(row.boundary)) > 7 * 86400000))
       const { ready, restored } = processPending(row, input, eligible, time)
+      if(row.kind==='author' && [...ready,...restored].some(post=>post.authorId!==row.x_user_id))
+        throw Error('作者身份不匹配')
       const stored = hooks.ingest({ runId, sourceId: sid, screenIndex: page, observations: ready }, m, restored)
-      for (const p of [...ready, ...restored]) {
-        const original = p.repostPost || p
-        if (original.authorId)
-          db.prepare('UPDATE posts SET x_author_id=? WHERE x_post_id=? AND x_author_id IS NULL').run(
-            original.authorId,
-            original.xPostId,
-          )
-        if (
-          row.kind === 'author' && !restored.includes(p) &&
-          p.authorId === row.x_user_id &&
-          p.authorHandle &&
-          p.authorHandle !== row.x_list_id &&
-          /^@\w{1,15}$/.test(p.authorHandle)
-        ) {
-          db.prepare('UPDATE crawl_sources SET name=?,x_list_id=?,source_url=? WHERE id=?').run(
-            p.authorHandle,
-            p.authorHandle,
-            'https://x.com/' + p.authorHandle.slice(1),
-            sid,
-          )
-        }
-      }
       db.prepare(
         'UPDATE crawl_run_sources SET raw_count=?,newest_post_id=?,candidate_time=?,page_cursor=? WHERE id=?',
       ).run(total, candidate, candidateTime, more ? String(input.next) : null, row.rsid)
@@ -361,7 +349,7 @@ export function createApiSchedule(hooks: Hooks) {
       db.prepare('UPDATE x_api_run_state SET progress_at=?,failures=0,retry_at=NULL,reason=NULL WHERE run_id=?').run(time,runId)
       const recovery = Number(input.recoveryStatus)
       const gate = applyGate(iid,recovery,input.recoveryRetryAt,time)
-      const interrupted = more && (!instance.enabled || !!gate || recovery === 401)
+      const interrupted = more && (!instance.enabled || !!gate || recovery === 401 || Number(instance.x_cooldown_until)>time)
       if (interrupted) {
         finishFailure(row,time,!instance.enabled ? '采集已暂停' : '待补查询受限，本轮结束',gate || time,'X_API_INTERRUPTED')
       } else if (!more) {

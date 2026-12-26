@@ -38,7 +38,7 @@ type Show = {
   lastCheckAt: string | null;
   url: string;
 };
-const columns = `s.id,y.pid,s.name,y.avatar_url AS avatarUrl,s.source_url AS url,s.category,s.enabled,y.manual,y.account,y.since,y.watermark,y.revision,
+const columns = `s.id,y.pid,COALESCE(y.name,s.name) AS name,y.avatar_url AS avatarUrl,s.source_url AS url,COALESCE(y.category,'') AS category,s.enabled,y.manual,y.account,y.since,y.watermark,y.revision,
   y.checked_at AS lastCheckAt,y.error AS lastError,y.refresh_id AS refreshId,y.refresh_status AS refreshStatus,y.refresh_count AS refreshCount`;
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -85,7 +85,7 @@ export function createPodcastSources(options: Options) {
   const { db, immediate } = options;
   const instanceId = options.instanceId ?? 3;
   if (!Number.isSafeInteger(instanceId) || instanceId <= 0) throw Error('采集器编号无效');
-  const from = `FROM podcast_subscriptions y JOIN crawl_sources s ON s.id=y.source_id AND s.collector_instance_id=${instanceId}`;
+  const from = `FROM podcast_sources y JOIN crawl_sources s ON s.id=y.source_id AND s.collector_instance_id=${instanceId}`;
   const accountKey = 'podcast_account_status' + (instanceId === 3 ? '' : ':' + instanceId);
   const now = () => (options.now?.() ?? new Date()).toISOString();
   const router = new Hono();
@@ -136,47 +136,43 @@ export function createPodcastSources(options: Options) {
   }
   function updateAvatar(sourceId: number, avatarUrl: string | null) {
     if (!avatarUrl) return;
-    const changed = db.prepare('UPDATE podcast_subscriptions SET avatar_url=? WHERE source_id=? AND avatar_url IS NOT ?')
+    const changed = db.prepare('UPDATE subscriptions SET avatar_url=? WHERE id=(SELECT subscription_id FROM crawl_sources WHERE id=?) AND avatar_url IS NOT ?')
       .run(avatarUrl, sourceId, avatarUrl);
     if (changed.changes) db.prepare(`UPDATE posts SET author_avatar_url=? WHERE id IN
       (SELECT post_id FROM podcast_episodes WHERE source_id=?) AND author_avatar_url IS NOT ?`)
       .run(avatarUrl, sourceId, avatarUrl);
   }
-  function subscribe(pid: string, name: string, kind: 'manual' | 'account', category = '') {
-    const s = find(pid),
-      stamp = now();
+  function subscribe(pid: string, name: string, kind: 'manual' | 'account', category = '', keepCategory = false) {
+    const s = find(pid), stamp = now();
+    const sub=db.prepare(`INSERT INTO subscriptions(platform,external_id,name,category,created_at,updated_at)
+      VALUES('xyz',?,?,?,?,?) ON CONFLICT(platform,external_id) DO UPDATE SET
+        name=coalesce(excluded.name,name),category=CASE WHEN ? THEN excluded.category ELSE category END,
+        updated_at=excluded.updated_at RETURNING id`)
+      .get(pid,name||null,category.trim()||null,stamp,stamp,Number(kind==='manual' && !keepCategory))!;
     if (s) {
-      if (!active(s))
-        db.prepare(
-          'UPDATE podcast_subscriptions SET since=?,watermark=NULL,revision=revision+1 WHERE source_id=?',
-        ).run(stamp, s.id);
-      if (!s[kind]) db.prepare(`UPDATE podcast_subscriptions SET ${kind}=1 WHERE source_id=?`).run(s.id);
+      if (!active(s)) {
+        db.prepare('UPDATE crawl_sources SET enabled_at=?,source_version=source_version+1 WHERE id=?').run(stamp,s.id);
+        db.prepare('UPDATE crawl_progress SET committed_published_at=NULL,last_error=NULL WHERE source_id=?').run(s.id);
+      }
+      if (!s[kind]) db.prepare(`UPDATE crawl_sources SET ${kind==='manual'?'manual':'from_account'}=1 WHERE id=?`).run(s.id);
       if (name && name !== s.name) db.prepare('UPDATE crawl_sources SET name=? WHERE id=?').run(name, s.id);
-      if (kind === 'manual' && category !== s.category)
-        db.prepare('UPDATE crawl_sources SET category=? WHERE id=?').run(category, s.id);
       return s.id;
     }
     const key = instanceId === 3 ? 'xyz:' + pid : 'xyz:' + instanceId + ':' + pid;
-    const res = db
-      .prepare(
-        `INSERT INTO crawl_sources(collector_instance_id,source_key,kind,name,source_url,x_list_id,enabled,category,created_at,updated_at)
-      VALUES(${instanceId},?,'xiaoyuzhou_podcast',?,?,?,1,?,?,?)`,
-      )
-      .run(key, name || pid, 'https://www.xiaoyuzhoufm.com/podcast/' + pid, key, category, stamp, stamp);
+    const res = db.prepare(`INSERT INTO crawl_sources(collector_instance_id,source_key,kind,name,source_url,x_list_id,enabled,
+        subscription_id,manual,from_account,enabled_at,created_at,updated_at)
+      VALUES(? ,?,'xiaoyuzhou_podcast',?,?,?,1,?,?,?,?,?,?)`)
+      .run(instanceId,key, name || pid, 'https://www.xiaoyuzhoufm.com/podcast/' + pid, key, sub.id,
+        Number(kind==='manual'),Number(kind==='account'),stamp,stamp,stamp);
     const sourceId = Number(res.lastInsertRowid);
-    db.prepare('INSERT INTO podcast_subscriptions(source_id,pid,manual,account,since) VALUES(?,?,?,?,?)').run(
-      sourceId,
-      pid,
-      Number(kind === 'manual'),
-      Number(kind === 'account'),
-      stamp,
-    );
+    db.prepare('INSERT INTO crawl_progress(source_id,updated_at) VALUES(?,?)').run(sourceId,stamp);
     return sourceId;
   }
   function invalidate(sourceId: number) {
     db.prepare("UPDATE podcast_history_jobs SET status='failed',deadline=0,error='节目已暂停或移除' WHERE source_id=? AND deadline>0").run(sourceId);
+    db.prepare('UPDATE crawl_sources SET source_version=source_version+1 WHERE id=?').run(sourceId);
     db.prepare(
-      `UPDATE podcast_subscriptions SET revision=revision+1,refresh_status=CASE WHEN refresh_status='queued' THEN 'failed' ELSE refresh_status END,
+      `UPDATE crawl_progress SET refresh_status=CASE WHEN refresh_status='queued' THEN 'failed' ELSE refresh_status END,
       refresh_id=NULL WHERE source_id=?`,
     ).run(sourceId);
   }
@@ -215,42 +211,48 @@ export function createPodcastSources(options: Options) {
       ? c.json({ status: t.status, image: t.image })
       : c.json({ status: 'expired' }, 410);
   });
+  function changeEnabled(id: number, enabled: number) {
+    invalidate(id);
+    db.prepare('UPDATE crawl_sources SET enabled=?,updated_at=? WHERE id=?').run(enabled, now(), id);
+    if (enabled) {
+      db.prepare('UPDATE crawl_sources SET enabled_at=? WHERE id=?').run(now(), id);
+      db.prepare('UPDATE crawl_progress SET committed_published_at=NULL,last_error=NULL WHERE source_id=?').run(id);
+    }
+  }
   router.post('/', async (c) => {
     const data: unknown = await c.req.json().catch(() => null);
     const pid = object(data) ? parsePodcast(data.channel) : null;
-    const cat = object(data) ? (data.category ?? '') : '';
+    const cat = object(data) ? (typeof data.category==='string' ? data.category.trim() : data.category ?? '') : '';
     if (!configured) return c.json({ error: '小宇宙 Collector 未配置' }, 503);
     if (!pid || typeof cat !== 'string' || (cat && !options.categories().includes(cat)))
       return c.json({ error: '节目链接或分类无效' }, 400);
-    if (find(pid)?.manual) return c.json({ error: '已经手动添加该节目' }, 409);
-    return c.json(
-      immediate(() => wire(find(subscribe(pid, '', 'manual', cat))!)),
-      201,
-    );
+    const author = object(data) && data.fromAuthor === true ? data : undefined;
+    return immediate(() => {
+      const existing = find(pid);
+      const pausedId = existing && active(existing) && !existing.enabled ? existing.id : undefined;
+      if (author && author.resumeSourceId !== pausedId)
+        return c.json({ error: '节目采集状态已变化，请刷新后重试' }, 409);
+      if (existing?.manual && (!author || !pausedId)) return c.json({ error: '已经手动添加该节目' }, 409);
+      const id = existing?.manual ? existing.id : subscribe(pid, '', 'manual', cat, !!author);
+      if (author && existing && !existing.enabled) changeEnabled(id, 1);
+      return c.json(wire(find(id)!), existing?.manual ? 200 : 201);
+    });
   });
   router.patch('/:id', async (c) => {
     const data: unknown = await c.req.json().catch(() => null);
     const s = find(Number(c.req.param('id')));
     if (!s || !active(s)) return c.json({ error: '节目不存在' }, 404);
     if (!object(data)) return c.json({ error: '设置无效' }, 400);
+    const category=typeof data.category==='string' ? data.category.trim() : data.category;
     if (
-      typeof data.category === 'string' &&
+      (typeof category === 'string'||category===null) &&
       !('enabled' in data) &&
-      (!data.category || options.categories().includes(data.category))
+      (!category || options.categories().includes(category))
     ) {
-      db.prepare('UPDATE crawl_sources SET category=?,updated_at=? WHERE id=?').run(data.category, now(), s.id);
+      db.prepare('UPDATE subscriptions SET category=?,updated_at=? WHERE id=(SELECT subscription_id FROM crawl_sources WHERE id=?)').run(category||null, now(), s.id);
     } else if (typeof data.enabled === 'boolean' && !('category' in data)) {
       const enabled = Number(data.enabled);
-      if (s.enabled !== enabled)
-        immediate(() => {
-          invalidate(s.id);
-          db.prepare('UPDATE crawl_sources SET enabled=?,updated_at=? WHERE id=?').run(enabled, now(), s.id);
-          if (enabled)
-            db.prepare('UPDATE podcast_subscriptions SET since=?,watermark=NULL,error=NULL WHERE source_id=?').run(
-              now(),
-              s.id,
-            );
-        });
+      if (s.enabled !== enabled) immediate(() => changeEnabled(s.id, enabled));
     } else return c.json({ error: '设置无效' }, 400);
     return c.json({ ok: true });
   });
@@ -258,7 +260,7 @@ export function createPodcastSources(options: Options) {
     const s = find(Number(c.req.param('id')));
     if (!s?.manual) return c.json({ error: '手动订阅不存在' }, 404);
     immediate(() => {
-      db.prepare('UPDATE podcast_subscriptions SET manual=0 WHERE source_id=?').run(s.id);
+      db.prepare('UPDATE crawl_sources SET manual=0 WHERE id=?').run(s.id);
       if (!s.account) invalidate(s.id);
     });
     return c.json({ ok: true });
@@ -279,7 +281,7 @@ export function createPodcastSources(options: Options) {
       return c.json({ error: '当前节目暂不支持补抓，请检查采集器和小宇宙账号' }, 409);
     if (!object(data) || typeof data.beforeId !== 'number' || !Number.isSafeInteger(data.beforeId))
       return c.json({ error: '缺少节目列表末条' }, 400);
-    const before = db.prepare(`SELECT e.published_at FROM podcast_episodes e JOIN podcast_subscriptions y
+    const before = db.prepare(`SELECT e.published_at FROM podcast_episodes e JOIN podcast_sources y
       ON y.source_id=e.source_id WHERE e.post_id=? AND y.pid=?`).get(data.beforeId, s.pid)?.published_at;
     if (!iso(before)) return c.json({ error: '末条单集不属于该节目' }, 400);
     if (s.refreshStatus === 'queued') return c.json({ error: '节目正在刷新，请稍后再试' }, 409);
@@ -315,7 +317,7 @@ export function createPodcastSources(options: Options) {
     if ((historyJob(s.id)?.deadline ?? 0) > Date.now()) return c.json({ error: '正在补抓更早内容' }, 409);
     if (s.refreshStatus !== 'queued')
       db.prepare(
-        "UPDATE podcast_subscriptions SET refresh_id=?,refresh_status='queued',refresh_count=0 WHERE source_id=?",
+        "UPDATE crawl_progress SET refresh_id=?,refresh_status='queued',refresh_count=0 WHERE source_id=?",
       ).run(randomUUID(), s.id);
     return c.json(status(find(s.id)!));
   });
@@ -387,7 +389,7 @@ export function createPodcastSources(options: Options) {
     if (!object(raw)) return null;
     if (raw.action === 'notesPlan') {
       return { episodes: db.prepare(`SELECT e.eid,y.pid FROM podcast_episodes e
-        JOIN podcast_subscriptions y ON y.source_id=e.source_id JOIN crawl_sources s ON s.id=y.source_id
+        JOIN podcast_sources y ON y.source_id=e.source_id JOIN crawl_sources s ON s.id=y.source_id
         WHERE s.collector_instance_id=${instanceId} AND e.notes_due_at<=? AND s.enabled=1 AND (y.manual=1 OR y.account=1)
         ORDER BY e.notes_due_at,e.post_id DESC LIMIT 12`).all(now()) };
     }
@@ -423,7 +425,7 @@ export function createPodcastSources(options: Options) {
       if (t?.status === 'ready' || t?.status === 'waiting') return { id: t.id };
       if (raw.historyV1 === true && accountState().connected) {
         const history = db.prepare(`SELECT h.job_id AS id, h.revision, h.before_time AS beforeTime, h.deadline, y.pid
-          FROM podcast_history_jobs h JOIN podcast_subscriptions y ON y.source_id=h.source_id
+          FROM podcast_history_jobs h JOIN podcast_sources y ON y.source_id=h.source_id
           JOIN crawl_sources s ON s.id=h.source_id
           WHERE h.status='queued' AND h.deadline>? AND h.revision=y.revision AND s.collector_instance_id=?
             AND s.enabled=1 AND s.deleted_at IS NULL AND (y.manual=1 OR y.account=1)
@@ -474,7 +476,7 @@ export function createPodcastSources(options: Options) {
         for (const [pid, { name, avatarUrl }] of entries) updateAvatar(subscribe(pid, name, 'account'), avatarUrl);
         for (const s of shows())
           if (s.account && !entries.has(s.pid)) {
-            db.prepare('UPDATE podcast_subscriptions SET account=0 WHERE source_id=?').run(s.id);
+            db.prepare('UPDATE crawl_sources SET from_account=0 WHERE id=?').run(s.id);
             if (!s.manual) invalidate(s.id);
           }
         setAccount({ connected: true, failed: false, count: entries.size, status: 'success' });
@@ -500,7 +502,7 @@ export function createPodcastSources(options: Options) {
         return { ok: true };
       }
       db.prepare(
-        "UPDATE podcast_subscriptions SET checked_at=?,error=?,refresh_status=CASE WHEN ? THEN 'failed' ELSE refresh_status END WHERE source_id=?",
+        "UPDATE crawl_progress SET checked_at=?,last_error=?,refresh_status=CASE WHEN ? THEN 'failed' ELSE refresh_status END WHERE source_id=?",
       ).run(now(), errorMessages[raw.error], Number(manual), s.id);
       return { ok: true };
     }
@@ -553,10 +555,12 @@ export function createPodcastSources(options: Options) {
           WHERE source_id=?`).run(eligible.length, Number(raw.hasMore), s.id);
         return { ok: true, inserted: n };
       }
-      if (name && name !== s.name)
+      if (name && name !== s.name) {
+        db.prepare('UPDATE subscriptions SET name=?,updated_at=? WHERE id=(SELECT subscription_id FROM crawl_sources WHERE id=?)').run(name, stamp, s.id);
         db.prepare('UPDATE crawl_sources SET name=?,updated_at=? WHERE id=?').run(name, stamp, s.id);
+      }
       db.prepare(
-        `UPDATE podcast_subscriptions SET checked_at=?,error=NULL,watermark=CASE WHEN ? THEN watermark ELSE ? END,
+        `UPDATE crawl_progress SET checked_at=?,last_error=NULL,committed_published_at=CASE WHEN ? THEN committed_published_at ELSE ? END,
         refresh_status=CASE WHEN ? THEN 'success' ELSE refresh_status END,refresh_count=CASE WHEN ? THEN refresh_count+? ELSE refresh_count END WHERE source_id=?`,
       ).run(stamp, Number(manual || partial), watermark, Number(manual && !partial), Number(manual), n, s.id);
       return { ok: true, inserted: n };
@@ -565,7 +569,7 @@ export function createPodcastSources(options: Options) {
   return {
     router,
     pausedSubscriptions() {
-      const rows = db.prepare(`SELECT s.id,s.name,s.source_url AS url,y.pid,y.avatar_url AS avatarUrl ${from}
+      const rows = db.prepare(`SELECT s.id,coalesce(y.name,s.name) AS name,s.source_url AS url,y.pid,y.avatar_url AS avatarUrl ${from}
         WHERE s.deleted_at IS NULL AND s.enabled=0 AND (y.manual=1 OR y.account=1)
         ORDER BY s.name,s.id`).all() as Pick<Show, 'id' | 'name' | 'url' | 'pid' | 'avatarUrl'>[];
       return rows.map(row => ({...row, platform:'podcast', avatarUrl:avatarPath(row)}));

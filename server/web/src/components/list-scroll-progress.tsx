@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useRef } from 'react';
 import { feedReadProgress, listScrollProgress, topicReadProgress, type FeedProgressInput, type FeedProgressState } from '../lib/list-scroll-progress';
 
@@ -45,7 +46,7 @@ export function ListScrollProgress({ accent, topic, feed, feedState, postRows=fa
         progress = feedReadProgress(feedState, feed, rows, viewportBottom, surface.scrollTop <= 0,
           !!footer && footer.getBoundingClientRect().top <= viewportBottom);
       }
-      if (feed && feedState) track.current?.setAttribute('aria-valuetext', feedState.total === null ? '正在获取完整列表数量' : `${Math.min(progress < 1 ? 99 : 100, Math.round(progress * 100))}% ${postRows?'当前主题阅读位置':'当前列表浏览位置'}`);
+      if (feed && feedState) track.current?.setAttribute('aria-valuetext', feedState.total === null ? t('正在获取完整列表数量') : `${Math.min(progress < 1 ? 99 : 100, Math.round(progress * 100))}% ${postRows?t('当前主题阅读位置'):t('当前列表浏览位置')}`);
       if (fill.current) fill.current.style.transform = `scaleX(${progress})`;
       track.current?.setAttribute('aria-valuenow', String(progress < 1 ? Math.min(99, Math.round(progress * 100)) : 100));
     };
@@ -67,7 +68,7 @@ export function ListScrollProgress({ accent, topic, feed, feedState, postRows=fa
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
   }, [topic, feed, feedState, postRows]);
-  return <div ref={track} data-list-scroll-progress role="progressbar" aria-label={topic||postRows?'当前主题阅读位置':feed?'当前列表浏览位置':'当前已加载列表的滚动位置'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} aria-valuetext={feed&&feedState?.total===null?'正在获取完整列表数量':undefined} className="pointer-events-none overflow-hidden" style={{ height: '1.8px', backgroundColor: `color-mix(in srgb, ${accent} 12%, var(--card))` }}>
+  return <div ref={track} data-list-scroll-progress role="progressbar" aria-label={topic||postRows?t('当前主题阅读位置'):feed?t('当前列表浏览位置'):t('当前已加载列表的滚动位置')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} aria-valuetext={feed&&feedState?.total===null?t('正在获取完整列表数量'):undefined} className="pointer-events-none overflow-hidden" style={{ height: '1.8px', backgroundColor: `color-mix(in srgb, ${accent} 12%, var(--card))` }}>
     <div ref={fill} className="h-full w-full origin-left rounded-r" style={{ backgroundColor: accent, transform: 'scaleX(0)' }} />
   </div>;
 }

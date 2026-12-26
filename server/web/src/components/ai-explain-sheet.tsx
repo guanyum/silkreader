@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -35,7 +36,7 @@ const AI_LOAD_TIMEOUT_MS = 10_000;
 async function loadJson(url: string, controller: AbortController): Promise<unknown> {
   let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(new Error('加载超时，请重试'));
+    onAbort = () => reject(new Error(t('加载超时，请重试')));
     controller.signal.addEventListener('abort', onAbort, { once: true });
     if (controller.signal.aborted) onAbort();
   });
@@ -43,7 +44,7 @@ async function loadJson(url: string, controller: AbortController): Promise<unkno
   try {
     return await Promise.race([aborted, (async () => {
       const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error('加载失败，请重试');
+      if (!response.ok) throw new Error(t('加载失败，请重试'));
       return await response.json();
     })()]);
   } finally {
@@ -77,7 +78,7 @@ function parseSseBuffer(buffer: string) {
 }
 
 export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; onClose: () => void }) {
-  const [prompt, setPrompt] = useState(DEFAULT_AI_PROMPT);
+  const [prompt, setPrompt] = useState(t(DEFAULT_AI_PROMPT));
   const [promptPristine, setPromptPristine] = useState(true);
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [contextSnapshot, setContextSnapshot] = useState('');
@@ -109,7 +110,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     setHistoryError('');
     try {
       const data = await loadJson(`/api/posts/${session.postId}/ai-conversation`, controller) as ConversationResponse;
-      if (!data || !Array.isArray(data.messages) || !data.messages.every(message => message && (typeof message.id === 'string' || typeof message.id === 'number') && typeof message.sequence === 'number' && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string' && ['streaming', 'completed', 'interrupted', 'failed'].includes(message.status))) throw new Error('会话数据无效，请重试');
+      if (!data || !Array.isArray(data.messages) || !data.messages.every(message => message && (typeof message.id === 'string' || typeof message.id === 'number') && typeof message.sequence === 'number' && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string' && ['streaming', 'completed', 'interrupted', 'failed'].includes(message.status))) throw new Error(t('会话数据无效，请重试'));
       if (!isCurrent(session) || session.historyRequest !== controller) return;
       setMessages(data.messages);
       setContextSnapshot(typeof data.conversation?.contextSnapshot === 'string' ? data.conversation.contextSnapshot : '');
@@ -120,7 +121,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     } catch (caught) {
       if (!isCurrent(session) || session.historyRequest !== controller) return;
       setHistoryPhase('error');
-      setHistoryError(caught instanceof Error ? caught.message : '无法加载 AI 会话');
+      setHistoryError(caught instanceof Error ? caught.message : t('无法加载 AI 会话'));
     } finally {
       if (session.historyRequest === controller) session.historyRequest = null;
     }
@@ -134,7 +135,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     setSettingsError('');
     try {
       const data = await loadJson('/api/settings', controller) as { llm?: LlmInfo };
-      if (typeof data?.llm?.configured !== 'boolean') throw new Error('AI 状态无效，请重试');
+      if (typeof data?.llm?.configured !== 'boolean') throw new Error(t('AI 状态无效，请重试'));
       if (!isCurrent(session) || session.settingsRequest !== controller) return;
       session.llm = { model: typeof data.llm.model === 'string' && data.llm.model ? data.llm.model : DEFAULT_LLM.model, agent: data.llm.agent, configured: data.llm.configured };
       setLlm(session.llm);
@@ -142,7 +143,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     } catch (caught) {
       if (!isCurrent(session) || session.settingsRequest !== controller) return;
       setSettingsPhase('error');
-      setSettingsError(caught instanceof Error ? caught.message : '无法读取 AI 状态');
+      setSettingsError(caught instanceof Error ? caught.message : t('无法读取 AI 状态'));
     } finally {
       if (session.settingsRequest === controller) session.settingsRequest = null;
     }
@@ -161,7 +162,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     if (!post) return;
     const session: AiSession = { postId: post.id, historyReady: false, llm: null, historyRequest: null, settingsRequest: null, turn: null };
     sessionRef.current = session;
-    setPrompt(DEFAULT_AI_PROMPT);
+    setPrompt(t(DEFAULT_AI_PROMPT));
     setPromptPristine(true);
     setMessages([]);
     setContextSnapshot('');
@@ -273,7 +274,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
     if (!session?.turn || session.postId !== post?.id) return;
     const assistantId = session.turn.assistantId;
     cancelTurn(session);
-    setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, status: 'interrupted', errorMessage: '已中断' } : message));
+    setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, status: 'interrupted', errorMessage: t('已中断') } : message));
     setStatus('done');
   }
 
@@ -288,7 +289,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
   async function submit() {
     const session = sessionRef.current;
     if (!post || !session || session.postId !== post.id || !session.historyReady || !session.llm || session.turn || !prompt.trim()) return;
-    if (!session.llm.configured) { setError('模型服务未连接，AI 解释暂不可用'); setStatus('error'); return; }
+    if (!session.llm.configured) { setError(t('模型服务未连接，AI 解释暂不可用')); setStatus('error'); return; }
     const question = prompt;
     const requestId = crypto.randomUUID();
     const userId = `pending-user-${requestId}`;
@@ -301,7 +302,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
       { id: userId, sequence: messages.length + 1, role: 'user', content: question, status: 'completed' },
       { id: assistantId, sequence: messages.length + 2, role: 'assistant', content: '', status: 'streaming' },
     ]);
-    setPrompt(DEFAULT_AI_PROMPT);
+    setPrompt(t(DEFAULT_AI_PROMPT));
     setPromptPristine(true);
     keepAtBottom.current=true;
     setError('');
@@ -317,9 +318,9 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
       if (!current()) { void response.body?.cancel().catch(() => {}); return; }
       if (!response.ok) {
         const data = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(data.error || '提交失败');
+        throw new Error(data.error || t('提交失败'));
       }
-      if (!response.body) throw new Error('没有收到流式结果');
+      if (!response.body) throw new Error(t('没有收到流式结果'));
       reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -341,11 +342,11 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
         }
       }
       if (!current()) return;
-      setMessages((messages) => messages.map((message) => message.id === assistantId ? { ...message, status: 'interrupted', errorMessage: '回答未完成' } : message));
+      setMessages((messages) => messages.map((message) => message.id === assistantId ? { ...message, status: 'interrupted', errorMessage: t('回答未完成') } : message));
       setStatus('done');
     } catch (caught) {
       if (!current()) return;
-      const message = caught instanceof Error ? caught.message : '提交失败';
+      const message = caught instanceof Error ? caught.message : t('提交失败');
       setMessages((messages) => messages.map((item) => item.id === assistantId ? { ...item, status: 'failed', errorMessage: message } : item));
       setError(message);
       setStatus('error');
@@ -363,50 +364,50 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
 
   return createPortal(
     <div ref={sheetRoot} data-ai-sheet className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-labelledby="ai-explain-title">
-      <button ref={sheetOverlay} type="button" className="absolute inset-0 touch-none bg-black/40 backdrop-blur-[2px]" aria-label="关闭 AI 浮层" onClick={close} />
+      <button ref={sheetOverlay} type="button" className="absolute inset-0 touch-none bg-black/40 backdrop-blur-[2px]" aria-label={t('关闭 AI 浮层')} onClick={close} />
       {keyboardOpen && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 bg-card" style={{ height: 'var(--ai-viewport-inset, 0px)' }} />}
       <section ref={sheetSurface} className="absolute inset-x-0 flex flex-col overflow-hidden rounded-t-3xl border border-border bg-card shadow-2xl transition-none animate-in slide-in-from-bottom-4 duration-200" style={{ bottom: 'var(--ai-viewport-inset, 0px)', height: 'min(44rem, var(--ai-sheet-height, 92%))' }}>
         <header data-reader-sheet-handle className="shrink-0 touch-none border-b border-border/70">
           <div className="flex justify-center pt-2" aria-hidden="true"><span className="h-1.5 w-12 rounded-full bg-muted-foreground/30" /></div>
           <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-3">
-            <h2 id="ai-explain-title" className="text-base font-semibold">AI 解释</h2>
-            <button type="button" className="grid size-8 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label="关闭" onClick={close}><X className="size-4" /></button>
+            <h2 id="ai-explain-title" className="text-base font-semibold">{t('AI 解释')}</h2>
+            <button type="button" className="grid size-8 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label={t('关闭')} onClick={close}><X className="size-4" /></button>
           </div>
         </header>
         <div ref={chatBox} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-none px-4 py-4 [overflow-anchor:none]" onScroll={(event)=>{const box=event.currentTarget;keepAtBottom.current=box.scrollHeight-box.scrollTop-box.clientHeight<72;}}>
           <div className="flex justify-start">
             <article className="max-w-[92%] overflow-hidden rounded-2xl border border-border bg-muted/45 text-post-foreground">
-              <div className="border-b border-border/60 px-3 py-2 text-xs font-medium text-muted-foreground">帖子</div>
+              <div className="border-b border-border/60 px-3 py-2 text-xs font-medium text-muted-foreground">{t('帖子')}</div>
               <div className="whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-6">{displayedContext}</div>
             </article>
           </div>
-          {loading && <p className="py-3 text-center text-sm text-muted-foreground">正在加载会话…</p>}
-          {historyPhase === 'error' && <div role="alert" className="text-sm text-destructive">无法加载会话：{historyError}<Button type="button" variant="outline" className="ml-2" onClick={() => { const session = sessionRef.current; if (session?.postId === post.id) void loadHistory(session); }}>重试加载会话</Button></div>}
+          {loading && <p className="py-3 text-center text-sm text-muted-foreground">{t('正在加载会话…')}</p>}
+          {historyPhase === 'error' && <div role="alert" className="text-sm text-destructive">{t('无法加载会话：')}{historyError}<Button type="button" variant="outline" className="ml-2" onClick={() => { const session = sessionRef.current; if (session?.postId === post.id) void loadHistory(session); }}>{t('重试加载会话')}</Button></div>}
           {!loading && messages.map((message) => <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'border border-ai-border bg-ai-muted text-ai-foreground'}`}>
                 {message.content}
-                {message.status === 'streaming' && streaming && sessionRef.current?.turn?.assistantId === message.id && <span className="ai-response-progress" role="status" aria-label="正在生成回答">
-                  <span className="sr-only">正在生成回答</span>
+                {message.status === 'streaming' && streaming && sessionRef.current?.turn?.assistantId === message.id && <span className="ai-response-progress" role="status" aria-label={t('正在生成回答')}>
+                  <span className="sr-only">{t('正在生成回答')}</span>
                   <span aria-hidden="true" className="ai-response-dots"><span /><span /><span /></span>
                 </span>}
-                {message.status === 'streaming' && !streaming && <p className="mt-1 text-xs opacity-70">回答尚未完成，请重新打开会话查看</p>}
-                {message.status === 'interrupted' && <p className="mt-1 text-xs opacity-70">回答已中断</p>}
-                {message.status === 'failed' && <p className="mt-1 text-xs text-destructive">{message.errorMessage || '回答失败'}</p>}
+                {message.status === 'streaming' && !streaming && <p className="mt-1 text-xs opacity-70">{t('回答尚未完成，请重新打开会话查看')}</p>}
+                {message.status === 'interrupted' && <p className="mt-1 text-xs opacity-70">{t('回答已中断')}</p>}
+                {message.status === 'failed' && <p className="mt-1 text-xs text-destructive">{t(message.errorMessage || '回答失败')}</p>}
               </div>
             </div>)}
           {error && !messages.some((message) => message.status === 'failed') && <p className="text-sm text-destructive">{error}</p>}
         </div>
         <footer className="shrink-0 border-t border-border bg-card px-4 pt-3" style={{ paddingBottom: keyboardOpen ? '12px' : 'max(12px, env(safe-area-inset-bottom, 0px) - 5px)' }}>
-          {settingsPhase === 'loading' && <p className="mb-2 text-xs text-muted-foreground" role="status">正在读取 AI 状态…</p>}
-          {settingsPhase === 'error' && <div role="alert" className="mb-2 text-xs text-destructive">无法读取 AI 状态：{settingsError}<Button type="button" variant="outline" className="ml-2" onClick={() => { const session = sessionRef.current; if (session?.postId === post.id) void loadSettings(session); }}>重试读取 AI 状态</Button></div>}
-          {settingsPhase === 'ready' && !llm.configured && <p className="mb-2 text-xs text-destructive">{'模型服务未连接，AI 解释暂不可用'}</p>}
-          <Textarea ref={promptInput} value={prompt} onFocus={()=>{if(promptPristine){setPrompt('');setPromptPristine(false);}}} onBlur={()=>setKeyboardOpen(false)} onChange={(event)=>{setPrompt(event.target.value);setPromptPristine(false);}} onKeyDown={(event)=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void submit();}}} rows={1} maxLength={4000} aria-label={messages.length?'继续提问':'提问'} className={`field-sizing-fixed max-h-32 min-h-10 resize-none overflow-y-auto rounded-2xl leading-5 ${promptPristine?'text-muted-foreground':''}`} />
+          {settingsPhase === 'loading' && <p className="mb-2 text-xs text-muted-foreground" role="status">{t('正在读取 AI 状态…')}</p>}
+          {settingsPhase === 'error' && <div role="alert" className="mb-2 text-xs text-destructive">{t('无法读取 AI 状态：')}{settingsError}<Button type="button" variant="outline" className="ml-2" onClick={() => { const session = sessionRef.current; if (session?.postId === post.id) void loadSettings(session); }}>{t('重试读取 AI 状态')}</Button></div>}
+          {settingsPhase === 'ready' && !llm.configured && <p className="mb-2 text-xs text-destructive">{t('模型服务未连接，AI 解释暂不可用')}</p>}
+          <Textarea ref={promptInput} value={prompt} onFocus={()=>{if(promptPristine){setPrompt('');setPromptPristine(false);}}} onBlur={()=>setKeyboardOpen(false)} onChange={(event)=>{setPrompt(event.target.value);setPromptPristine(false);}} onKeyDown={(event)=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void submit();}}} rows={1} maxLength={4000} aria-label={messages.length?t('继续提问'):t('提问')} className={`field-sizing-fixed max-h-32 min-h-10 resize-none overflow-y-auto rounded-2xl leading-5 ${promptPristine?'text-muted-foreground':''}`} />
           <div className="mt-2 flex items-center gap-3">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={llm.model || modelLabel}>{modelLabel}</span>
-            {keyboardOpen&&<button type="button" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="收起键盘" onClick={()=>{promptInput.current?.blur();setKeyboardOpen(false);}}><Keyboard className="size-4" aria-hidden="true"/>收起</button>}
+            {keyboardOpen&&<button type="button" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('收起键盘')} onClick={()=>{promptInput.current?.blur();setKeyboardOpen(false);}}><Keyboard className="size-4" aria-hidden="true"/>{t('收起')}</button>}
             {streaming
-              ? <Button type="button" variant="outline" onClick={stop}><Square />中断</Button>
-              : <Button type="button" onClick={() => void submit()} disabled={historyPhase !== 'ready' || settingsPhase !== 'ready' || !llm.configured || !prompt.trim()}>提交</Button>}
+              ? <Button type="button" variant="outline" onClick={stop}><Square />{t('中断')}</Button>
+              : <Button type="button" onClick={() => void submit()} disabled={historyPhase !== 'ready' || settingsPhase !== 'ready' || !llm.configured || !prompt.trim()}>{t('提交')}</Button>}
           </div>
         </footer>
       </section>

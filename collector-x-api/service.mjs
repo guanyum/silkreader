@@ -63,8 +63,10 @@ export function service(env = process.env, transport = fetch) {
           return await action()
         } catch (e) {
           if (e.status === 401) cred.expired()
-          if (e.status === 402) retryAfter = Date.now() + 60 * 60_000
-          if (e.status === 429) retryAfter = e.retryAt > Date.now() ? e.retryAt : Date.now() + 15 * 60_000
+          if (e.status === 402) retryAfter = Math.max(retryAfter,Number(e.retryAt)||0,Date.now() + 60 * 60_000)
+          if (e.status === 429) retryAfter = Math.max(retryAfter,e.retryAt > Date.now() ? e.retryAt : Date.now() + 15 * 60_000)
+          if (e.status === 402 || e.status === 429)
+            send({type:'api.limit',status:e.status,retryAt:retryAfter})
           if (i + 1 === attempts || (e.status && e.status < 500) || ws.readyState !== 1) throw e
           await new Promise((r) => setTimeout(r, 500 * (i + 1)))
         }
@@ -79,6 +81,11 @@ export function service(env = process.env, transport = fetch) {
         for (let source of sources) {
           try {
             while (source && ws.readyState === 1) {
+              if (source.checkBeforeRead) {
+                const check = await write({ action: 'apiCheck', sourceId: source.sourceId, runId: source.runId,
+                  page: source.page, version: source.version })
+                if (!check.allowed) return
+              }
               const page = await read(() => api.page(source), 1)
               // Only retry previously deferred events after reading the live page.
               // A failure here must not replay the timeline or drop its results.
@@ -175,7 +182,10 @@ export function service(env = process.env, transport = fetch) {
           transport,
           notify: status,
         })
-        api = client(cred.access, transport)
+        api = client(cred.access, (url, options) => {
+          if (Date.now() < retryAfter) throw Error('等待 X API 恢复请求')
+          return transport(url, options)
+        })
         status(cred.status())
         timer = setInterval(() => {
           if (Date.now() - last > 28000) return ws.terminate()
@@ -236,7 +246,7 @@ export function service(env = process.env, transport = fetch) {
         active.add(m.authorHandle)
         send({ type: 'author.fetch.ack', authorHandle: m.authorHandle, state: 'fetching', runId: m.runId })
         try {
-          const observations = await read(() => api.author(m.authorHandle,m.beforeId))
+          const observations = await read(() => api.author(m.authorHandle,m.beforeId,m.userId))
           await write({ action: 'ingestAuthorPosts', authorHandle: m.authorHandle, observations, runId: m.runId })
         } catch (e) {
           await write({

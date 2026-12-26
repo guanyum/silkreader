@@ -14,6 +14,8 @@ import { Hono } from 'hono'
 import { db, immediate } from './db.js'
 import { configuredPostCategories } from './post-categories.js'
 
+import { categoryInput, xIdentity, xSubscriptionIdentity, validUserId, rememberAuthor } from './x-authors.js'
+
 export type Machine = {
   instanceId: number
   kind: 'x-api'
@@ -46,6 +48,8 @@ type Instance = {
   handle: string | null
   last_seen: number | null
   x_cooldown_until: number | null
+  capabilities: string
+  x_cooldown_status: number|null
   x_reauth_required: number
   interval_minutes: number
   last_error: string | null
@@ -70,6 +74,9 @@ const actions = {
 const actionCaps = Object.values(actions).flat()
 const readers = new Map<number,number>()
 export function readerHeartbeat(id:number, supported=true) {
+  const caps = supported ? '["fetch_author_history"]' : '[]'
+  if (!readers.has(id) || !supported)
+    db.prepare("UPDATE collector_instances SET capabilities=? WHERE id=? AND capabilities IS NOT ?").run(caps,id,caps)
   if (supported) readers.set(id,Date.now())
   else readers.delete(id)
 }
@@ -103,12 +110,16 @@ type Call = { lease: string; resolve: (value: any) => void; reject: (err: Error)
 const calls = new Map<string, Call>()
 export function rpc(m: Machine, params: Record<string, unknown>) {
   requireValue(ownsLease(m) && enabled(m.instanceId), '采集器离线或已停用')
+  if (params.step==='user' || params.step==='search') {
+    const reason=coolingReason(instanceRow(m.instanceId)!)
+    requireValue(!reason,reason)
+  }
   return new Promise<any>((resolve, reject) => {
     const id = randomUUID()
     const timer = setTimeout(() => {
       calls.delete(id)
-      reject(Error('采集器响应超时，请重试'))
-    }, 25000)
+      reject(Error(params.step === 'user' ? '查询 X 作者超时，请稍后重试' : '采集器响应超时，请重试'))
+    }, params.step === 'user' ? 55_000 : 25_000)
     calls.set(id, {
       lease: m.leaseToken,
       resolve: (v) => {
@@ -124,7 +135,7 @@ export function rpc(m: Machine, params: Record<string, unknown>) {
   })
 }
 export function onApiMessage(m: Machine, msg: Record<string, unknown>) {
-  if (m.kind !== 'x-api' || !ownsLease(m)) return false
+  if (!ownsLease(m)) return false
   if (msg.type === 'api.reply') {
     const key = text(msg.id),
       call = calls.get(key)
@@ -136,7 +147,7 @@ export function onApiMessage(m: Machine, msg: Record<string, unknown>) {
     }
     return false
   }
-  if (msg.type !== 'api.status') return false
+  if (m.kind !== 'x-api' || msg.type !== 'api.status') return false
   const row = instanceRow(m.instanceId)!
   const wasReady = m.ready
   const id = text(msg.accountId),
@@ -156,6 +167,7 @@ export function onApiMessage(m: Machine, msg: Record<string, unknown>) {
   // Only the explicit browser confirmation creates the initial binding.
   m.ready = !row.x_reauth_required && !!(id && id === row.account_id && msg.authStatus === 'authorized' && m.configured)
   m.authorHistoryV1 = msg.authorHistoryV1 === true
+  reportCapabilities(m)
   m.articleRefreshV1 = msg.articleRefreshV1 === true
   m.keywordIngestV2 = m.keywordSearchV1 = m.ready
   db.prepare(
@@ -178,15 +190,15 @@ export function socketIdentity(header: string | undefined) {
   const row = instanceRow(id)
   return row && row.kind==='x-api' && (row.enabled || jobs(id)) ? row : undefined
 }
-function publicInstance(row: Instance) {
+function publicInstance(row: Instance, history=false) {
   const m = machines.get(row.id),
     x = row.kind.startsWith('x-')
   const online = x ? !!m && ownsLease(m) : !!row.last_seen && Date.now() - row.last_seen < 120000
   const caps = actions[row.kind].filter(action=>{
-    if (action==='subscribe_author') return true
+    if (action==='subscribe_author') return !x || supportsAuthors(row)
+    if (!x && action==='fetch_author_history') return readerOnline(row.id) || hasCapability(row,action)
     if (row.kind==='youtube-api') return readerOnline(row.id)
-    if (row.kind==='xyz') return !!row.enabled && online && row.auth_status==='authorized' && readerOnline(row.id)
-    if (action==='fetch_author_history') return !!m?.authorHistoryV1
+    if (action==='fetch_author_history') return m?.authorHistoryV1 ?? hasCapability(row,action)
     if (action==='fetch_article') return !!m?.articleRefreshV1
     return true
   })
@@ -195,7 +207,7 @@ function publicInstance(row: Instance) {
     ? readYoutubeAccount(db, accountKey(row.kind, row.id))?.status ?? row.auth_status
     : row.auth_status
   const reason = !row.enabled
-    ? '已停用'
+    ? '已暂停'
     : !online
       ? '离线'
       : row.kind === 'x-api'
@@ -205,8 +217,9 @@ function publicInstance(row: Instance) {
             ? '待绑定'
             : !m.ready
               ? '需重新授权'
-              : ''
-        : ''
+              : coolingReason(row)
+        : history && row.kind==='xyz' && auth!=='authorized' ? '需重新登录'
+        : history && !x && !readerOnline(row.id) ? '采集器尚未就绪' : ''
   const last = db
     .prepare(
       'SELECT id,status,finished_at AS finishedAt,trigger_type AS triggerType FROM crawl_runs WHERE collector_instance_id=? ORDER BY id DESC LIMIT 1',
@@ -237,27 +250,25 @@ function publicInstance(row: Instance) {
     canReissue: !!row.server_url && !row.last_seen && !m,
   }
 }
-export function installationCollectors() {
+export function installationCollectors(history=false) {
   return (db.prepare(`SELECT * FROM collector_instances WHERE deleted_at IS NULL AND ${registered} ORDER BY id`)
-    .all() as Instance[]).map(publicInstance)
+    .all() as Instance[]).map(row=>publicInstance(row,history))
 }
 export function candidates(capability: string) {
   if (!actionCaps.includes(capability)) return []
   const rows = db
     .prepare(
-      "SELECT * FROM collector_instances WHERE enabled=1 AND deleted_at IS NULL AND (kind<>'x-api' OR account_id IS NOT NULL) ORDER BY id",
+      "SELECT * FROM collector_instances WHERE deleted_at IS NULL AND (kind<>'x-api' OR account_id IS NOT NULL) ORDER BY id",
     )
     .all() as Instance[]
   return rows
     .filter((r) => r.id > 3 || r.registered)
-    .map(publicInstance)
+    .map(row=>publicInstance(row,capability==='fetch_author_history'))
     .filter((row) => row.capabilities.includes(capability))
 }
 export function chooseInstance(capability: string, value: unknown, platform: 'x'|'youtube' = 'x') {
   const pool = candidates(capability).filter(r=>platform==='x'?r.kind.startsWith('x-'):r.kind==='youtube-api')
   const choice = value == null ? (pool.length === 1 ? pool[0] : null) : pool.find((r) => r.id === Number(value))
-  // Preserve queued offline requests from the previous single-collector UI.
-  if (choice?.id === 1 && value == null && pool.length === 1) return choice.id
   if (!choice || !choice.available) throw Error(choice?.reason || '请重新选择可用的采集器')
   return choice.id
 }
@@ -274,62 +285,76 @@ export function platformSeen(id: number, kind: 'youtube-api' | 'xyz') {
   }
   db.prepare('UPDATE collector_instances SET last_seen=?,auth_status=? WHERE id=?').run(Date.now(), status, id)
 }
-function initialSourceCategory(value: unknown) {
-  const categories = configuredPostCategories()
-  if (value === undefined || value === '') return categories.includes('其他') ? '其他' : ''
-  const category = text(value)
-  requireValue(categories.includes(category), '分类无效')
-  return category
-}
 export function addSource(
-  id: number,
-  kind: string,
-  target: string,
-  name: string,
-  category: string | undefined,
-  userId: string | null = null,
-  active = true,
+  id: number, kind: string, target: string, name: string, category: unknown,
+  userId: string | null = null, active = true,
+  profile?: { name?: string; profile_image_url?: string },
 ) {
   const now = stamp()
-  const url =
-    kind === 'list'
-      ? 'https://x.com/i/lists/' + target
-      : kind === 'author'
-        ? 'https://x.com/' + target.slice(1)
-        : 'https://x.com/home'
   const insert = () => {
-    requireValue(enabled(id), '实例已暂停或移除')
-    const existing = db
-      .prepare(
-        `SELECT id FROM crawl_sources WHERE collector_instance_id=? AND kind=? AND deleted_at IS NULL
-      AND (x_list_id=? OR (x_user_id=? AND kind='author'))`,
-      )
-      .get(id, kind, target, userId)
-    requireValue(!existing, '该实例已订阅此来源')
-    const result = db
-      .prepare(
-        `INSERT INTO crawl_sources(collector_instance_id,kind,name,source_key,x_list_id,x_user_id,source_url,category,enabled,priority,enabled_at,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        id,
-        kind,
-        name,
-        randomUUID(),
-        target,
-        userId,
-        url,
-        initialSourceCategory(category),
-        +active,
-        1000,
-        active ? now : null,
-        now,
-        now,
-      )
-    db.prepare('INSERT INTO crawl_progress(source_id,updated_at) VALUES(?,?)').run(result.lastInsertRowid, now)
+    const row = instanceRow(id)
+    requireValue(row && row.kind.startsWith('x-'), '实例已移除')
+    const label = categoryInput(category)
+    const author = kind === 'author'
+    let subscriptionId: number|null = null
+    if (author) {
+      requireValue(validUserId(userId) && supportsAuthors(row), '请先升级采集器或绑定账号')
+      const saved = xIdentity(userId)
+      if (!saved?.id || profile) rememberAuthor({authorId:userId,authorHandle:target.startsWith('@')?target:null,authorName:profile?.name??saved?.name,
+        authorAvatarUrl:profile?.profile_image_url}, now)
+      subscriptionId = xIdentity(userId)!.id
+      requireValue(subscriptionId,'作者登记失败')
+      if (category !== undefined)
+        db.prepare('UPDATE subscriptions SET category=?,updated_at=? WHERE id=?').run(label,now,subscriptionId)
+    } else requireValue(enabled(id),'实例已暂停或移除')
+    const existing = db.prepare(`SELECT id FROM crawl_sources WHERE collector_instance_id=? AND kind=?
+        AND deleted_at IS NULL AND ` + (author ? 'manual=1 AND subscription_id=?' : 'x_list_id=?'))
+      .get(id,kind,author ? subscriptionId : target)
+    requireValue(!existing,'该实例已订阅此来源')
+    const url = kind==='list' ? 'https://x.com/i/lists/'+target :
+      author ? (target.startsWith('@') ? 'https://x.com/'+target.slice(1) : 'https://x.com/i/user/'+userId) :
+      'https://x.com/home'
+    const result=db.prepare(`INSERT INTO crawl_sources(collector_instance_id,kind,name,source_key,x_list_id,
+      subscription_id,manual,source_url,category,enabled,priority,enabled_at,start_on_resume,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id,kind,name,randomUUID(),target,subscriptionId,+author,url,author ? null : label,+active,
+        1000,active ? now : null,+(author && active && !row.enabled),now,now)
+    db.prepare('INSERT INTO crawl_progress(source_id,updated_at) VALUES(?,?)').run(result.lastInsertRowid,now)
     return Number(result.lastInsertRowid)
   }
   return db.isTransaction ? insert() : immediate(insert)
+}
+
+function supportsAuthors(row: Instance) {
+  if (row.kind==='x-api') return !!row.account_id
+  return false
+}
+function hasCapability(row:Instance, cap:string) {
+  try {return JSON.parse(row.capabilities||'[]').includes(cap)} catch {return false}
+}
+export function reportCapabilities(machine:Machine) {
+  const list = [
+    ...(machine.authorHistoryV1 ? ['fetch_author_history'] : []),
+  ]
+  const json=JSON.stringify(list)
+  db.prepare('UPDATE collector_instances SET capabilities=? WHERE id=? AND capabilities IS NOT ?').run(json,machine.instanceId,json)
+}
+
+export function coolingReason(row:Instance, now=Date.now()) {
+  if (row.kind!=='x-api' || !row.x_cooldown_until || row.x_cooldown_until<=now) return ''
+  const reason = row.x_cooldown_status===402 ? 'X API 额度不足' : 'X API 请求受限'
+  return reason+'，'+new Date(row.x_cooldown_until).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' 后可重试（北京时间）'
+}
+export function mayFetch(id:number) {
+  const row=instanceRow(id)
+  return !!row?.enabled && !row.x_reauth_required && !coolingReason(row)
+}
+
+export function restartAuthorSource(sid:number,now:string) {
+  db.prepare(`UPDATE crawl_sources SET enabled_at=?,start_on_resume=0,source_version=source_version+1
+    WHERE id=? AND kind='author' AND deleted_at IS NULL AND enabled=1`).run(now,sid)
+  db.prepare(`UPDATE crawl_progress SET committed_post_id=NULL,committed_published_at=NULL,resume_post_id=NULL,
+    resume_published_at=NULL,checked_at=NULL,next_attempt_at=NULL WHERE source_id=?`).run(sid)
 }
 export function instanceRoutes(onChange: () => void, stopSource: (sourceId: number) => void) {
   const router = new Hono()
@@ -342,7 +367,7 @@ export function instanceRoutes(onChange: () => void, stopSource: (sourceId: numb
     const cap = c.req.query('capability')
     if (cap) return c.json({ instances: candidates(cap) })
     return c.json({
-      instances: installationCollectors(),
+      instances: installationCollectors(true),
       supportedKinds,
       firstSetup: firstSetup(),
       serverPort: Number(process.env.SERVER_PORT || 3000),
@@ -403,6 +428,11 @@ export function instanceRoutes(onChange: () => void, stopSource: (sourceId: numb
       db.prepare('UPDATE collector_instances SET enabled=?,name=?,interval_minutes=? WHERE id=?').run(
         active, name, interval ?? row.interval_minutes, id,
       )
+      if (active && !row.enabled) {
+        const now = stamp()
+        for (const source of db.prepare("SELECT id FROM crawl_sources WHERE collector_instance_id=? AND start_on_resume=1 AND enabled=1 AND deleted_at IS NULL").all(id))
+          restartAuthorSource(Number(source.id),now)
+      }
       if (!active && row.kind === 'x-api') {
         // No request is in flight while a source waits for its next attempt.
         for (const source of db.prepare(`SELECT rs.source_id FROM crawl_run_sources rs
@@ -439,83 +469,85 @@ export function instanceRoutes(onChange: () => void, stopSource: (sourceId: numb
     return c.json({ removed: true })
   })
   router.get('/:id/sources', (c) => {
-    const id = Number(c.req.param('id'))
-    const sources = db
-      .prepare(
-        `SELECT s.id,s.kind,s.name,s.enabled,s.category,s.source_url AS url,s.x_user_id AS userId,s.x_list_id AS target,
-      p.checked_at AS checkedAt,p.committed_post_id AS watermark,p.resume_post_id AS resumeId,
-      (SELECT COUNT(*) FROM x_source_gaps g WHERE g.source_id=s.id) AS gaps
+    const id=Number(c.req.param('id')),row=instanceRow(id)
+    requireValue(row && row.kind.startsWith('x-'),'请选择有效的 X 实例')
+    const sources=db.prepare(`SELECT s.id,s.kind,COALESCE(u.name,u.identifier,s.name) name,s.enabled,
+        CASE WHEN s.kind='author' THEN u.category ELSE s.category END category,
+        CASE WHEN s.kind='author' THEN 'https://x.com/'||COALESCE(substr(u.identifier,2),'i/user/'||u.external_id)
+          ELSE s.source_url END url,u.external_id userId,
+        CASE WHEN s.kind='author' THEN u.identifier ELSE s.x_list_id END target,
+        p.checked_at AS checkedAt,p.committed_post_id AS watermark,p.resume_post_id AS resumeId,
+        (SELECT COUNT(*) FROM x_source_gaps g WHERE g.source_id=s.id) AS gaps
       FROM crawl_sources s LEFT JOIN crawl_progress p ON p.source_id=s.id
-      WHERE s.collector_instance_id=? AND s.deleted_at IS NULL ORDER BY (s.kind='following') DESC,s.priority,s.id`,
-      )
-      .all(id)
-    return c.json({ sources, categories: configuredPostCategories() })
+      LEFT JOIN subscriptions u ON u.id=s.subscription_id AND u.platform='x'
+      WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND (s.kind<>'author' OR s.manual=1)
+      ORDER BY s.kind IN ('following') DESC,s.priority,s.id`).all(id)
+    const authorCount=Number(db.prepare("SELECT count(*) n FROM subscriptions WHERE platform='x'").get()?.n)
+    return c.json({ sources, authorCount, categories: configuredPostCategories() })
   })
   router.post('/:id/sources', async (c) => {
-    const id = Number(c.req.param('id')),
-      data = await c.req.json(),
-      row = instanceRow(id)
-    requireValue(
-      row?.enabled && enabled(id) && row.kind === 'x-api' && row.account_id,
-      '请先连接 X 实例',
-    )
-    requireValue(data.kind === 'list' || data.kind === 'author', '请选择列表或作者')
-    const category = data.category
+    const id=Number(c.req.param('id')), data=await c.req.json(),row=instanceRow(id)
+    requireValue(row && (id>3 || row.registered) && row.kind.startsWith('x-') && (row.kind!=='x-api'||row.account_id),'请先连接 X 实例')
+    const category=data.category
+    categoryInput(category)
     let sourceId
-    if (data.kind === 'author') {
-      // Reject stale choices before the lookup. Check again at insertion after the asynchronous reply.
-      if (category !== undefined && category !== '') initialSourceCategory(category)
-      const m = machines.get(id),
-        handle = text(data.target, 160)
-          .replace(/^https:\/\/(?:www\.)?(?:twitter|x)\.com\//i, '')
-          .replace(/\/$/, '')
-      requireValue(
-        row.kind === 'x-api' && m?.ready && /^@?\w{1,15}$/.test(handle),
-        '请输入账号或主页地址，并检查授权',
-      )
-      const user = await rpc(m, { step: 'user', handle })
-      requireValue(ownsLease(m) && /^\d+$/.test(user.id) && /^\w{1,15}$/.test(user.username), '无法确认作者')
-      sourceId = addSource(id, 'author', '@' + user.username, '@' + user.username, category, user.id)
+    if (data.kind==='author') {
+      requireValue(supportsAuthors(row),'采集器暂不支持作者订阅，请先升级')
+      const handle=text(data.target,160).replace(/^https:\/\/(?:www\.)?(?:twitter|x)\.com\//i,'').replace(/\/$/,'')
+      const saved=xSubscriptionIdentity(data.userId,handle ? '@'+handle.replace(/^@/,'') : null)
+      if (data.userId != null || data.expectedUserId != null)
+        requireValue(saved && (data.expectedUserId == null || saved.userId===data.expectedUserId),'作者身份已变化，请刷新重试')
+      if (saved) {
+        sourceId=addSource(id,'author',saved.handle||saved.userId,saved.name||saved.handle||saved.userId,category,saved.userId)
+      } else {
+        const m=machines.get(id)
+        requireValue(!coolingReason(row),coolingReason(row))
+        requireValue(row.enabled && m && m.ready && /^@?\w{1,15}$/.test(handle),'请输入账号或主页地址，并检查实例连接和授权')
+        const user=await rpc(m,{step:'user',handle})
+        requireValue(ownsLease(m) && mayFetch(id) && validUserId(user.id) && /^\w{1,15}$/.test(user.username)
+          && user.username.toLowerCase()===handle.replace(/^@/,'').toLowerCase(),'无法确认作者，请刷新重试')
+        sourceId=addSource(id,'author','@'+user.username,user.name||'@'+user.username,category,user.id,true,user)
+      }
     } else {
-      const target = text(data.target, 200).match(
-        /^https:\/\/(?:www\.)?x\.com\/i\/lists\/(\d{1,25})(?:[/?#].*)?$/,
-      )?.[1]
-      requireValue(target && text(data.name, 80), '请输入 List 名称和链接')
-      sourceId = addSource(id, 'list', target, text(data.name, 80), category)
+      requireValue(data.kind==='list','不支持的来源类型')
+      const target=text(data.target,200).match(/^https:\/\/(?:www\.)?x\.com\/i\/lists\/(\d{1,25})(?:[/?#].*)?$/)?.[1]
+      requireValue(target && text(data.name,80),'请输入 List 名称和链接')
+      sourceId=addSource(id,'list',target,text(data.name,80),category)
     }
     onChange()
-    return c.json({ id: sourceId }, 201)
+    const userId=data.kind==='author'?db.prepare(`SELECT u.external_id userId FROM subscriptions u
+      JOIN crawl_sources s ON s.subscription_id=u.id WHERE s.id=?`).get(sourceId)?.userId:undefined
+    return c.json({id:sourceId,userId},201)
   })
   router.patch('/:id/sources/:source', async (c) => {
-    const id = Number(c.req.param('id')),
-      sid = Number(c.req.param('source')),
-      data = await c.req.json()
-    const source = db
-      .prepare(
-        "SELECT * FROM crawl_sources WHERE id=? AND collector_instance_id=? AND deleted_at IS NULL AND kind IN ('author','list','following')",
-      )
-      .get(sid, id)
-    requireValue(source && enabled(id), '实例已暂停或来源不存在')
-    if (data.remove) requireValue(['list', 'author'].includes(String(source.kind)), '内置来源不能移除')
-    const active = data.remove ? 0 : typeof data.enabled === 'boolean' ? +data.enabled : Number(source.enabled)
-    const category = data.category === undefined ? String(source.category) : text(data.category)
-    if (data.category !== undefined)
-      requireValue(configuredPostCategories().includes(category), '分类无效')
-    const now = stamp(),
-      transition = source.enabled !== active || data.remove
-    immediate(() => {
-      if (transition) stopSource(sid)
-      db.prepare(
-        `UPDATE crawl_sources SET enabled=?,category=?,updated_at=?,deleted_at=?,source_version=source_version+?,
-        enabled_at=CASE WHEN enabled=0 AND ?=1 THEN ? ELSE enabled_at END WHERE id=?`,
-      ).run(active, category, now, data.remove ? now : null, +!!transition, active, now, sid)
-      if (transition && active && instanceRow(id)?.kind === 'x-api')
-        db.prepare(
-          'UPDATE crawl_progress SET committed_post_id=NULL,committed_published_at=NULL,resume_post_id=NULL,resume_published_at=NULL,checked_at=NULL,next_attempt_at=NULL WHERE source_id=?',
-        ).run(sid)
+    const id=Number(c.req.param('id')),sid=Number(c.req.param('source')),data=await c.req.json()
+    const source=db.prepare(`SELECT * FROM crawl_sources WHERE id=? AND collector_instance_id=? AND deleted_at IS NULL
+      AND kind IN ('author','list','following')`).get(sid,id)
+    const row=instanceRow(id)
+    requireValue(source && row && row.kind.startsWith('x-'),'实例或来源不存在')
+    if (data.remove) requireValue(['list','author'].includes(String(source.kind)),'内置来源不能移除')
+    const active=data.remove ? 0 : typeof data.enabled==='boolean' ? +data.enabled : Number(source.enabled)
+    const transition=source.enabled!==active || !!data.remove
+    const author=source.kind==='author'
+    const now=stamp()
+    immediate(()=>{
+      if (data.category!==undefined) {
+        const category=categoryInput(data.category)
+        if (author) db.prepare("UPDATE subscriptions SET category=?,updated_at=? WHERE platform='x' AND id=?").run(category,now,source.subscription_id)
+        else db.prepare('UPDATE crawl_sources SET category=?,updated_at=? WHERE id=?').run(category,now,sid)
+      }
+      if (!transition) return
+      stopSource(sid)
+      db.prepare(`UPDATE crawl_sources SET enabled=?,updated_at=?,deleted_at=?,source_version=source_version+1,
+        manual=CASE WHEN ? THEN 0 ELSE manual END,start_on_resume=?,
+        enabled_at=CASE WHEN enabled=0 AND ?=1 THEN ? ELSE enabled_at END WHERE id=?`)
+        .run(active,now,data.remove?now:null,+!!data.remove,+(author && active===1 && !row.enabled),active,now,sid)
+      if (active && (row.kind==='x-api' || author))
+        db.prepare(`UPDATE crawl_progress SET committed_post_id=NULL,committed_published_at=NULL,resume_post_id=NULL,
+          resume_published_at=NULL,checked_at=NULL,next_attempt_at=NULL WHERE source_id=?`).run(sid)
     })
     onChange()
-    return c.json({ saved: true })
+    return c.json({saved:true})
   })
   return router
 }

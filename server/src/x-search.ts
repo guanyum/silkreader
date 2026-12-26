@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 export type SearchHit = {
-  capture?:Record<string,unknown>; xPostId: string; authorName: string; authorHandle: string; bodyText: string; publishedAt: string; quoteText: string;
+  authorId?:string; capture?:Record<string,unknown>; xPostId: string; authorName: string; authorHandle: string; bodyText: string; publishedAt: string; quoteText: string;
 };
 export type Job = {
   id: string; query: string; lease: string; status: 'queued'|'running'|'succeeded'|'failed';
@@ -23,6 +23,7 @@ function parseHits(value:unknown) {
     const capture=row.capture && typeof row.capture==='object' && !Array.isArray(row.capture) && Buffer.byteLength(JSON.stringify(row.capture))<=48000 ? row.capture : undefined;
     hits.set(row.xPostId,{
       capture,
+      ...(typeof row.authorId==='string' && /^[1-9]\d{0,24}$/.test(row.authorId) ? {authorId:row.authorId}:{}),
       xPostId:row.xPostId, authorName:clip(row.authorName,160), authorHandle:clip(row.authorHandle,64),
       bodyText:clip(row.bodyText,16384), publishedAt:clip(row.publishedAt,64), quoteText:clip(row.quoteText,1000),
     });

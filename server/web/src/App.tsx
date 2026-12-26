@@ -1,7 +1,10 @@
+import {matchesPlatform,xProfileUrl} from '@/lib/author-actions'
 import {AuthorHistory} from '@/components/author-history'
 import {useSelectCollector,useCollectors,AuthorSubscription} from '@/components/collector-instances'
 'use client';
 
+import { categoryLabel, languageLabel, t, translationLanguage, locale } from './i18n.ts';
+import type { Language } from '../../shared/languages';
 import { toolbarTopGesture } from './lib/toolbar-tap';
 import { MiniPlayer } from './components/mini-player';
 import { collapseVideo, currentMini, type MiniTrack } from './lib/listening';
@@ -80,8 +83,8 @@ export type PostLink = { url: string; shortUrl?: string; displayUrl?: string; do
 type TopicReadingSnapshot = { aggregates:AggregatePost[]; members:Record<string,AggregateMembersState>; order:TimelineEntryRef[]; collapsed:Set<string>; accordion:string|null; progress:FeedProgressState; completed:Set<string>; posts:Post[]; retained:Set<string>; nextCursor:string|null; total:number; unreadTotal:number; anchor:{id:string;offset:number}|null; savedAt:number };
 type SourceBrowserTarget = { url: string; article?: PostLink };
 type PostMediaItem = { type: 'image' | 'video'; url: string; hlsUrl?: string; posterUrl?: string };
-export type QuotePost = { translation?: string; xPostId?: string; author: string; handle: string; avatarUrl?: string; time?: string; sourceUrl?: string; text: string; contentTruncated: boolean; mediaUrls: string[]; links: PostLink[] };
-export type Post = { id: string; xPostId: string; youtubeChannelId?: string; shortLayout?: 'portrait' | 'square'; youtubePreview?: YouTubePreview; podcast?: PodcastMedia; treeDepth?:number; treeParentKey?:string; treeReadable?:boolean; treeContextReadable?:boolean; treeCountsAsMember?:boolean; replyToXPostId?: string; replyParent?: Post; author: string; handle: string; initials: string; avatarUrl?: string; media: PostMediaItem[]; links: PostLink[]; quote?: QuotePost; repost?: QuotePost; isRepost?: boolean; thread?: Post[]; sourceLanguage?: string; translation?: string; translationCursor?: string; translationStatus?: string; translationManual?: boolean; translationError?: string; translationSkipReason?: string; time: string; fullTime: string; favoriteTime?: string; category: string; qualityScore?: number; source: string; sourceUrl?: string; text: string; contentTruncated: boolean; note?: string; unread: boolean; favorite: boolean; favoriteKind?: FavoriteKind; isRecommended: boolean | null; recommendationJobId: string | null };
+export type QuotePost = { translation?: string; translationTarget?: Language; translationPostId?: string; xPostId?: string; author: string; handle: string; avatarUrl?: string; time?: string; sourceUrl?: string; text: string; contentTruncated: boolean; mediaUrls: string[]; links: PostLink[] };
+export type Post = { id: string; xAuthorId?: string; xPostId: string; youtubeChannelId?: string; shortLayout?: 'portrait' | 'square'; youtubePreview?: YouTubePreview; podcast?: PodcastMedia; treeDepth?:number; treeParentKey?:string; treeReadable?:boolean; treeContextReadable?:boolean; treeCountsAsMember?:boolean; replyToXPostId?: string; replyParent?: Post; author: string; handle: string; initials: string; avatarUrl?: string; media: PostMediaItem[]; links: PostLink[]; quote?: QuotePost; repost?: QuotePost; isRepost?: boolean; thread?: Post[]; sourceLanguage?: string; translation?: string; translationTarget?: Language; translationCursor?: string; translationStatus?: string; translationManual?: boolean; translationError?: string; translationSkipReason?: string; time: string; fullTime: string; favoriteTime?: string; category: string; qualityScore?: number; source: string; sourceUrl?: string; text: string; contentTruncated: boolean; note?: string; unread: boolean; favorite: boolean; favoriteKind?: FavoriteKind; isRecommended: boolean | null; recommendationJobId: string | null };
 type TimelineEntryRef = {key:string;kind:'single'|'group';postId?:string};
 type TimelineDisplayEntry = {kind:'single';post:Post}|{kind:'group';group:AggregatePost};
 type CategoryStat = { category: string; count: number };
@@ -94,7 +97,7 @@ export type TimelineSnapshot = {
   loadedListIdentity: string; postsError: string; postsRefreshRequired?:boolean; autoReadRetained: Set<string>; autoReadFailures: Set<string>;
   expandedPostBodies: Set<string>; expandedLinkLists: Set<string>;
 };
-type AggregatePost = { isRecommended?:boolean|null; rootMatches:boolean; rootParticipates:boolean; dateCutoff:string|null; memberRevision?:number; rootUnread:boolean; entryUnread:boolean; xPostId: string; authorName: string; handle: string; initials: string; avatarUrl?: string; publishedAt: string; time: string; fullTime: string; summary: string; text: string; contentTruncated: boolean; originalLength: number; sourceLanguage?: string; translation?: string; translationCursor?: string; translationStatus?: string; translationManual?: boolean; translationError?: string; translationSkipReason?: string; favorite: boolean; favoriteKind?: FavoriteKind; sourceUrl?: string; media: PostMediaItem[]; links: PostLink[]; fetched: boolean; category: string; firstSourceId?: number | null; sourceName: string; lastQuotedAt: string; memberCount: number; unreadCount: number; matchedCount: number; matchedUnreadCount: number; qualityScore?: number; groupQualityScore?: number; localPostId: number | null };
+type AggregatePost = { isRecommended?:boolean|null; rootMatches:boolean; rootParticipates:boolean; dateCutoff:string|null; memberRevision?:number; rootUnread:boolean; entryUnread:boolean; xPostId: string; authorName: string; handle: string; initials: string; avatarUrl?: string; publishedAt: string; time: string; fullTime: string; summary: string; text: string; contentTruncated: boolean; originalLength: number; sourceLanguage?: string; translation?: string; translationTarget?: Language; translationCursor?: string; translationStatus?: string; translationManual?: boolean; translationError?: string; translationSkipReason?: string; favorite: boolean; favoriteKind?: FavoriteKind; sourceUrl?: string; media: PostMediaItem[]; links: PostLink[]; fetched: boolean; category: string; firstSourceId?: number | null; sourceName: string; lastQuotedAt: string; memberCount: number; unreadCount: number; matchedCount: number; matchedUnreadCount: number; qualityScore?: number; groupQualityScore?: number; localPostId: number | null };
 type AggregateMembersState = { posts: Post[]; nextCursor: string | null; loading: boolean; error: string; refreshRequired?:boolean };
 type ConfirmedAggregateRead = { total?:number; unreadTotal?:number; groups:Array<Pick<AggregatePost,'xPostId'|'memberCount'|'memberRevision'|'unreadCount'|'matchedCount'|'matchedUnreadCount'|'rootUnread'|'entryUnread'|'rootMatches'|'rootParticipates'|'dateCutoff'>>; memberships:Array<{id:number;xPostId:string|null}> };
 type ReaderReadContext={diagnostics?:ReadDiagnostics;identity:string;onlyUnread:boolean;inTopic:boolean;author:boolean;aggregates:boolean;favorites:boolean;favoriteFilter?:FavoriteFilter;topicScope:{base:string;viewToken:string}|null};
@@ -113,12 +116,12 @@ type AuthorFetchState = { status: 'idle' | 'submitting' | 'queued' | 'fetching' 
 
 function referenceFetchLabel(status?:AggregateFetchState['status']) {
   switch(status){
-    case 'loading': return '正在读取原推';
-    case 'queued': return '已排队，等待补抓原推';
-    case 'fetching': return '正在补抓原推全文';
-    case 'waiting_collector': return '正在等待 Collector 补抓原推';
-    case 'failed': return '原推抓取失败';
-    default: return '原推全文尚未抓取';
+    case 'loading': return t('正在读取原推');
+    case 'queued': return t('已排队，等待补抓原推');
+    case 'fetching': return t('正在补抓原推全文');
+    case 'waiting_collector': return t('正在等待 Collector 补抓原推');
+    case 'failed': return t('原推抓取失败');
+    default: return t('原推全文尚未抓取');
   }
 }
 
@@ -147,7 +150,7 @@ type AggregateSort = keyof typeof aggregateSortLabels;
 const aggregateStyle: AggregateStyleId = '13';
 const aggregateSortStorageKey = 'silk-reader-aggregate-sort';
 const toolbarMenuTriggerClass = `${listFilterChipClass} text-white shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`;
-const toolbarMenuContentClass = 'w-[4.5rem] min-w-0 rounded-xl border border-border bg-card p-1 shadow-lg ring-0';
+const toolbarMenuContentClass = 'w-max min-w-[4.5rem] rounded-xl border border-border bg-card p-1 shadow-lg ring-0';
 const toolbarMenuItemClass = 'min-h-9 cursor-pointer rounded-lg py-1 pr-5 pl-2 font-medium whitespace-nowrap [&_[data-slot=dropdown-menu-radio-item-indicator]]:right-1.5';
 
 function ScoreDescendingIcon({className}: {className:string}) {
@@ -269,7 +272,7 @@ export function CollapsiblePostBody({ continuation, text, density, className, ex
   },[text,density,className,expanded]);
   return <div ref={container}>
     <DensityText text={text} density={density} className={className} clampClass={!expanded?'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]':''} attrs={{'data-collapsible-post-body':'',...(aggregateRoot?{'data-aggregate-root-body':''}:{'data-post-body':''}),'data-density':density}} />
-    {(clipped||hasExtraContent||expanded)&&<button data-post-swipe-ignore type="button" aria-expanded={expanded} className={`relative z-10 mt-1 text-sm font-medium text-primary hover:underline ${continuation?'align-middle':''}`} onClick={(event)=>{event.stopPropagation();onToggle();}}>{expanded?'收起':'显示更多'}</button>}
+    {(clipped||hasExtraContent||expanded)&&<button data-post-swipe-ignore type="button" aria-expanded={expanded} className={`relative z-10 mt-1 text-sm font-medium text-primary hover:underline ${continuation?'align-middle':''}`} onClick={(event)=>{event.stopPropagation();onToggle();}}>{expanded?t('收起'):t('显示更多')}</button>}
     {continuation&&(expanded||!clipped)&&<span className={expanded||hasExtraContent?'ml-4':''}
       onClickCapture={event=>{if(!expanded && (event.target as Element).closest('button'))onToggle();}}>{continuation}</span>}
   </div>;
@@ -284,7 +287,7 @@ function AggregateRootBody({ continuation, text, density, className, expanded, h
 }
 
 function formatFavoriteTime(value: string | Date) {
-  return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+  return new Intl.DateTimeFormat(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
 }
 
 function handleImageLoad(event: SyntheticEvent<HTMLImageElement>) {
@@ -306,11 +309,11 @@ function retryFailedImage(image: HTMLImageElement | null) {
 
 function formatTimelineTime(value: string | Date, now = Date.now()) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '未知时间';
+  if (Number.isNaN(date.getTime())) return t('未知时间');
   const isOlderThanTwentyFourHours = now - date.getTime() > 24 * 60 * 60 * 1000;
   return isOlderThanTwentyFourHours
     ? formatFavoriteTime(date)
-    : new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+    : new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
 }
 
 function parseCategoryStats(value: unknown): CategoryStat[] {
@@ -321,7 +324,7 @@ function parseCategoryStats(value: unknown): CategoryStat[] {
     const raw=item as Record<string,unknown>;const category=typeof raw.category==='string'?raw.category.trim():'';const count=Number(raw.count);
     if(!category||category==='全部'||category.length>24||!Number.isInteger(count)||count<1||seen.has(category))return[];
     seen.add(category);return[{category,count}];
-  }).sort((left,right)=>right.count-left.count||left.category.localeCompare(right.category,'zh-CN'));
+  }).sort((left,right)=>right.count-left.count||left.category.localeCompare(right.category,locale()));
 }
 
 // A displayed ancestor is read only when its own reading point crosses the edge.
@@ -335,7 +338,7 @@ function treeIndent(depth=1) {
 }
 
 function TreeLevel({depth}:{depth?:number}){
-  return depth!==undefined&&depth>1?<span className="text-xs text-muted-foreground">第 {depth+1} 层</span>:null;
+  return depth!==undefined&&depth>1?<span className="text-xs text-muted-foreground">{t('第 {level} 层', { level: depth + 1 })}</span>:null;
 }
 
 export function parsePost(item: Record<string, unknown>): Post {
@@ -346,7 +349,7 @@ export function parsePost(item: Record<string, unknown>): Post {
   try { const parsed=JSON.parse(typeof item.quotePostJson === 'string' ? item.quotePostJson : 'null');if(parsed&&typeof parsed==='object')quoteRaw=parsed as Record<string,unknown>; } catch {}
   try { const parsed=JSON.parse(typeof item.repostPostJson === 'string' ? item.repostPostJson : 'null');if(parsed&&typeof parsed==='object')repostRaw=parsed as Record<string,unknown>; } catch {}
   const handle = typeof item.authorHandle === 'string' ? item.authorHandle : '';
-  const author = typeof item.authorName === 'string' ? item.authorName : (handle || '未知作者');
+  const author = typeof item.authorName === 'string' ? item.authorName : (handle || t('未知作者'));
   const publishedAt = typeof item.publishedAt === 'string' ? item.publishedAt : '';
   const favoritedAt = typeof item.favoritedAt === 'string' ? item.favoritedAt : '';
 
@@ -370,10 +373,14 @@ export function parsePost(item: Record<string, unknown>): Post {
       return[{url:link.url,shortUrl:typeof link.shortUrl==='string'?link.shortUrl:undefined,postXId:typeof raw.xPostId==='string'?raw.xPostId:undefined,domain:link.domain,displayUrl:typeof link.displayUrl==='string'?link.displayUrl:undefined,title:typeof link.title==='string'?link.title:undefined,description:typeof link.description==='string'?link.description:undefined,imageUrl:typeof link.imageUrl==='string'?`/api/posts/${id}/${kind}/links/${index}/image`:undefined,cardType:typeof link.cardType==='string'?link.cardType:undefined}];
     });
     const publishedAt=typeof raw.publishedAt==='string'?raw.publishedAt:'';
-    return{xPostId:typeof raw.xPostId==='string'?raw.xPostId:undefined,author:typeof raw.authorName==='string'?raw.authorName:typeof raw.authorHandle==='string'?raw.authorHandle:'原推作者',handle:typeof raw.authorHandle==='string'?raw.authorHandle:'',avatarUrl:typeof raw.authorAvatarUrl==='string'?`/api/posts/${id}/${kind}/avatar`:undefined,time:publishedAt?new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(publishedAt)):undefined,sourceUrl:typeof raw.sourceUrl==='string'?raw.sourceUrl:undefined,text:typeof raw.text==='string'?raw.text:'',contentTruncated:raw.truncated===true,mediaUrls:mediaItems.slice(0,8).map((_,index)=>`/api/posts/${id}/${kind}/media/${index}`),links};
+    return{xPostId:typeof raw.xPostId==='string'?raw.xPostId:undefined,author:typeof raw.authorName==='string'?raw.authorName:typeof raw.authorHandle==='string'?raw.authorHandle:t('原推作者'),handle:typeof raw.authorHandle==='string'?raw.authorHandle:'',avatarUrl:typeof raw.authorAvatarUrl==='string'?`/api/posts/${id}/${kind}/avatar`:undefined,time:publishedAt?new Intl.DateTimeFormat(locale(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(publishedAt)):undefined,sourceUrl:typeof raw.sourceUrl==='string'?raw.sourceUrl:undefined,text:typeof raw.text==='string'?raw.text:'',contentTruncated:raw.truncated===true,mediaUrls:mediaItems.slice(0,8).map((_,index)=>`/api/posts/${id}/${kind}/media/${index}`),links};
   };
   const quote=parseReference(quoteRaw,'quote');
-  if(quote&&typeof item.quotePostTranslation==='string'&&item.quotePostTranslation.trim())quote.translation=item.quotePostTranslation;
+  if (quote && typeof item.quotePostTranslation === 'string' && item.quotePostTranslation.trim()) {
+    quote.translation = item.quotePostTranslation;
+    quote.translationTarget = item.quoteTranslationTarget as Language | undefined;
+    if (item.quoteTranslationPostId) quote.translationPostId = String(item.quoteTranslationPostId);
+  }
   const repost=parseReference(repostRaw,'repost');
   if(repost&&(!/^\d{1,30}$/.test(repost.xPostId??'')||repost.xPostId===item.xPostId)){
     // Older snapshots sometimes have only a status permalink. Never use an
@@ -387,7 +394,7 @@ export function parsePost(item: Record<string, unknown>): Post {
   const treeDepth=typeof item.treeDepth==='number'&&Number.isSafeInteger(item.treeDepth)&&item.treeDepth>=0?item.treeDepth:undefined;
   const shortLayout = body.youtubeFormat === 'short' ? (body.squarePlayer ? 'square' : 'portrait') : undefined;
   const youtubePreview = body.youtubePreview ? parseYouTubePreview(body.youtubePreview) : undefined;
-  return { id, podcast, shortLayout, youtubePreview, youtubeChannelId: typeof item.youtubeChannelId === 'string' && youtubeChannelId.test(item.youtubeChannelId) ? item.youtubeChannelId : undefined, treeDepth, treeParentKey:typeof item.treeParentKey==='string'?item.treeParentKey:undefined,treeReadable:item.treeReadable!==false,treeContextReadable:item.treeContextReadable===true,treeCountsAsMember:typeof item.treeCountsAsMember==='boolean'?item.treeCountsAsMember:undefined, xPostId: typeof item.xPostId === 'string' ? item.xPostId : '', replyToXPostId: typeof item.replyToXPostId === 'string' ? item.replyToXPostId : undefined, replyParent: replyParentRaw ? parsePost(replyParentRaw) : undefined, author, handle, initials: author.slice(0, 2).toUpperCase(), avatarUrl: sourceAvatarUrl ?? (item.avatarAvailable === 1 ? `/api/posts/${id}/avatar` : undefined), media, links, quote, repost, isRepost:item.isRepost===1, sourceLanguage: typeof item.sourceLanguage === 'string' ? item.sourceLanguage : undefined, translation: typeof item.postTranslation === 'string' && item.postTranslation.trim() ? item.postTranslation : undefined, translationCursor: typeof item.translationCursor === 'string' ? item.translationCursor : undefined, translationStatus: typeof item.translationStatus === 'string' ? item.translationStatus : undefined, translationManual: item.translationManual === true, translationError: typeof item.translationError === 'string' ? item.translationError : undefined, translationSkipReason: typeof item.translationSkipReason === 'string' ? item.translationSkipReason : undefined, time: publishedAt ? formatTimelineTime(publishedAt) : '未知时间', fullTime: publishedAt ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(publishedAt)) : '未知时间', favoriteTime: favoritedAt ? formatFavoriteTime(favoritedAt) : undefined, category: typeof item.category === 'string' ? item.category : '其他', qualityScore: Number.isInteger(item.qualityScore) && Number(item.qualityScore) >= 0 && Number(item.qualityScore) <= 10 ? Number(item.qualityScore) : undefined, source: typeof item.sourceName === 'string' ? item.sourceName : '未知来源', sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : undefined, text: stripTrailingMediaPlaceholder(body.text ?? '', mediaCount), contentTruncated: body.truncated === true, note: typeof item.scoreReason === 'string' ? item.scoreReason : undefined, unread: item.isRead !== 1, favorite: item.isFavorite === 1, favoriteKind:item.favoriteKind==='later'?'later':'regular', isRecommended: typeof item.isRecommended === 'boolean' ? item.isRecommended : null, recommendationJobId: typeof item.recommendationJobId === 'string' ? item.recommendationJobId : null };
+  return { id, podcast, shortLayout, youtubePreview, xAuthorId:typeof item.xAuthorId==='string'&&/^[1-9]\d{0,24}$/.test(item.xAuthorId)?item.xAuthorId:undefined, youtubeChannelId: typeof item.youtubeChannelId === 'string' && youtubeChannelId.test(item.youtubeChannelId) ? item.youtubeChannelId : undefined, treeDepth, treeParentKey:typeof item.treeParentKey==='string'?item.treeParentKey:undefined,treeReadable:item.treeReadable!==false,treeContextReadable:item.treeContextReadable===true,treeCountsAsMember:typeof item.treeCountsAsMember==='boolean'?item.treeCountsAsMember:undefined, xPostId: typeof item.xPostId === 'string' ? item.xPostId : '', replyToXPostId: typeof item.replyToXPostId === 'string' ? item.replyToXPostId : undefined, replyParent: replyParentRaw ? parsePost(replyParentRaw) : undefined, author, handle, initials: author.slice(0, 2).toUpperCase(), avatarUrl: sourceAvatarUrl ?? (item.avatarAvailable === 1 ? `/api/posts/${id}/avatar` : undefined), media, links, quote, repost, isRepost:item.isRepost===1, sourceLanguage: typeof item.sourceLanguage === 'string' ? item.sourceLanguage : undefined, translation: typeof item.postTranslation === 'string' && item.postTranslation.trim() ? item.postTranslation : undefined, translationTarget: item.translationTarget as Language | undefined, translationCursor: typeof item.translationCursor === 'string' ? item.translationCursor : undefined, translationStatus: typeof item.translationStatus === 'string' ? item.translationStatus : undefined, translationManual: item.translationManual === true, translationError: typeof item.translationError === 'string' ? item.translationError : undefined, translationSkipReason: typeof item.translationSkipReason === 'string' ? item.translationSkipReason : undefined, time: publishedAt ? formatTimelineTime(publishedAt) : t('未知时间'), fullTime: publishedAt ? new Intl.DateTimeFormat(locale(), { dateStyle: 'long', timeStyle: 'short' }).format(new Date(publishedAt)) : t('未知时间'), favoriteTime: favoritedAt ? formatFavoriteTime(favoritedAt) : undefined, category: typeof item.category === 'string' ? item.category : '其他', qualityScore: Number.isInteger(item.qualityScore) && Number(item.qualityScore) >= 0 && Number(item.qualityScore) <= 10 ? Number(item.qualityScore) : undefined, source: typeof item.sourceName === 'string' ? item.sourceName : t('未知来源'), sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : undefined, text: stripTrailingMediaPlaceholder(body.text ?? '', mediaCount), contentTruncated: body.truncated === true, note: typeof item.scoreReason === 'string' ? item.scoreReason : undefined, unread: item.isRead !== 1, favorite: item.isFavorite === 1, favoriteKind:item.favoriteKind==='later'?'later':'regular', isRecommended: typeof item.isRecommended === 'boolean' ? item.isRecommended : null, recommendationJobId: typeof item.recommendationJobId === 'string' ? item.recommendationJobId : null };
 }
 
 function parsePostBundle(data:{post?:Record<string,unknown>;threadPosts?:Array<Record<string,unknown>>}) {
@@ -406,7 +413,12 @@ export function mergePostTranslation(post: Post, next: Post): Post {
   collect(next);
   const merge = (item: Post): Post => {
     const fresh = translations.get(item.id);
-    let updated = fresh ? { ...item, translation: fresh.translation, translationCursor: fresh.translationCursor, translationStatus: fresh.translationStatus, translationManual: fresh.translationManual, translationError: fresh.translationError, translationSkipReason: fresh.translationSkipReason } : item;
+    let updated = fresh ? { ...item, translation: fresh.translation, translationTarget: fresh.translationTarget, translationCursor: fresh.translationCursor, translationStatus: fresh.translationStatus, translationManual: fresh.translationManual, translationError: fresh.translationError, translationSkipReason: fresh.translationSkipReason } : item;
+    const quote = item.quote;
+    const quotedPost = quote?.translationPostId && translations.get(quote.translationPostId);
+    if (quote && quotedPost && quotedPost.xPostId === quote.xPostId) {
+      updated = { ...updated, quote: { ...quote, translation: quotedPost.translation, translationTarget: quotedPost.translationTarget } };
+    }
     if (item.replyParent) {
       const parent = merge(item.replyParent);
       if (parent !== item.replyParent) updated = { ...updated, replyParent: parent };
@@ -421,7 +433,7 @@ export function mergePostTranslation(post: Post, next: Post): Post {
 }
 
 function canTranslatePost(post: Post) {
-  return /^\d+$/.test(post.id) && !isYouTubePost(post.xPostId) && canRequestTranslation(post)
+  return /^\d+$/.test(post.id) && !isYouTubePost(post.xPostId) && canRequestTranslation(post, translationLanguage())
     && (!/^\d+$/.test(post.xPostId) || hasTranslationText(post.text));
 }
 
@@ -438,7 +450,27 @@ function postsMissingTranslation(post: Post) {
 }
 
 function hasStoredTranslation(post: Post) {
-  return Boolean(post.translation || post.quote?.translation || (post.thread || []).some((item) => item.translation || item.quote?.translation));
+  return Boolean(post.translation || post.replyParent?.translation || post.quote?.translation || (post.thread || []).some((item) => item.translation || item.quote?.translation));
+}
+
+// Only inspect the cards displayed by this action. Switching language must
+// never enqueue work for the rest of the timeline or for hidden references.
+export function staleTranslationTargets(post: Post, target: Language): Post[] {
+  const stale = new Map<string, Post>();
+  const add = (item?: Post) => {
+    if (item?.translation && /^\d+$/.test(item.id) && (item.translationTarget || 'zh') !== target
+        && !translationBusy(item) && !stale.has(item.id)) stale.set(item.id, item);
+  };
+  add(post);
+  add(post.replyParent);
+  for (const item of [post, ...(post.thread || [])]) {
+    add(item);
+    const quote = item.quote;
+    if (quote?.translation && quote.translationPostId && quote.xPostId) {
+      add({ ...previewPostForQuote(quote.xPostId, quote), id: quote.translationPostId });
+    }
+  }
+  return [...stale.values()];
 }
 
 function canToggleTranslations(post: Post, missing: Post[]) {
@@ -446,7 +478,7 @@ function canToggleTranslations(post: Post, missing: Post[]) {
 }
 
 function storedTranslationFailureSummary(post: Post) {
-  const failed=[post,...(post.thread||[])].filter((item)=>canTranslatePost(item)&&!item.translation&&item.translationStatus==='failed').map((target)=>({target,error:target.translationError||'翻译失败'}));
+  const failed=[post,...(post.thread||[])].filter((item)=>canTranslatePost(item)&&!item.translation&&item.translationStatus==='failed').map((target)=>({target,error:target.translationError||t('翻译失败')}));
   return summarizeTranslationFailures(failed);
 }
 
@@ -454,7 +486,7 @@ function parseAggregate(item: Record<string, unknown>): AggregatePost | null {
   const xPostId = typeof item.xPostId === 'string' ? item.xPostId : '';
   if (!/^\d{1,30}$/.test(xPostId)) return null;
   const handle = typeof item.authorHandle === 'string' ? item.authorHandle : '';
-  const authorName = typeof item.authorName === 'string' && item.authorName ? item.authorName : (handle || '原推');
+  const authorName = typeof item.authorName === 'string' && item.authorName ? item.authorName : (handle || t('原推'));
   const publishedAt = typeof item.publishedAt === 'string' ? item.publishedAt : '';
   const lastQuotedAt = typeof item.lastQuotedAt === 'string' ? item.lastQuotedAt : '';
   const mediaCount = typeof item.mediaCount === 'number' ? Math.max(0, Math.min(8, item.mediaCount)) : 0;
@@ -478,15 +510,15 @@ function parseAggregate(item: Record<string, unknown>): AggregatePost | null {
     initials: authorName.slice(0, 2).toUpperCase(),
     avatarUrl: item.avatarAvailable === 1 ? `/api/aggregate-posts/${xPostId}/avatar` : undefined,
     publishedAt,
-    time: publishedAt ? formatTimelineTime(publishedAt) : (lastQuotedAt ? formatTimelineTime(lastQuotedAt) : '未知时间'),
-    fullTime: publishedAt ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(publishedAt)) : '未知时间',
+    time: publishedAt ? formatTimelineTime(publishedAt) : (lastQuotedAt ? formatTimelineTime(lastQuotedAt) : t('未知时间')),
+    fullTime: publishedAt ? new Intl.DateTimeFormat(locale(), { dateStyle: 'long', timeStyle: 'short' }).format(new Date(publishedAt)) : t('未知时间'),
     summary: typeof item.summary === 'string' ? item.summary : '',
     text: typeof item.text === 'string' ? item.text : (typeof item.summary === 'string' ? item.summary : ''),
     contentTruncated: item.contentTruncated === true,
     originalLength: Number.isInteger(item.originalLength) ? Number(item.originalLength) : 0,
     sourceLanguage: typeof item.sourceLanguage === 'string' ? item.sourceLanguage : undefined,
     translation: typeof item.translation === 'string' && item.translation.trim() ? item.translation : undefined,
-    translationCursor: typeof item.translationCursor === 'string' ? item.translationCursor : undefined, translationStatus: typeof item.translationStatus === 'string' ? item.translationStatus : undefined, translationManual: item.translationManual === true,
+    translationTarget: item.translationTarget as Language | undefined, translationCursor: typeof item.translationCursor === 'string' ? item.translationCursor : undefined, translationStatus: typeof item.translationStatus === 'string' ? item.translationStatus : undefined, translationManual: item.translationManual === true,
     translationError: typeof item.translationError === 'string' ? item.translationError : undefined, translationSkipReason: typeof item.translationSkipReason === 'string' ? item.translationSkipReason : undefined,
     favorite: item.favorite === true, favoriteKind:item.favoriteKind==='later'?'later':'regular',
     sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : undefined,
@@ -495,7 +527,7 @@ function parseAggregate(item: Record<string, unknown>): AggregatePost | null {
     fetched: item.fetched === true,
     category: typeof item.category === 'string' ? item.category : '其他',
     firstSourceId: Number.isInteger(item.firstSourceId) ? Number(item.firstSourceId) : null,
-    sourceName: typeof item.sourceName === 'string' ? item.sourceName : '未知来源',
+    sourceName: typeof item.sourceName === 'string' ? item.sourceName : t('未知来源'),
     lastQuotedAt,
     memberRevision:Number.isSafeInteger(item.memberRevision)?Number(item.memberRevision):undefined,
     rootMatches:item.rootMatches===true,
@@ -538,7 +570,7 @@ function headerPostFromAggregate(group: AggregatePost): Post {
     media: group.media,
     links: group.links,
     sourceLanguage: group.sourceLanguage,
-    translation: group.translation,
+    translation: group.translation, translationTarget: group.translationTarget,
     translationCursor: group.translationCursor,
     translationStatus: group.translationStatus,
     translationManual: group.translationManual,
@@ -549,7 +581,7 @@ function headerPostFromAggregate(group: AggregatePost): Post {
     qualityScore: group.qualityScore,
     source: group.sourceName,
     sourceUrl: group.sourceUrl,
-    text: group.text || group.summary || (group.fetched ? '' : '点开后抓取源推全文'),
+    text: group.text || group.summary || (group.fetched ? '' : t('点开后抓取源推全文')),
     contentTruncated: group.contentTruncated,
     unread: group.rootUnread,
     favorite: group.favorite, favoriteKind:group.favoriteKind,
@@ -560,13 +592,13 @@ function headerPostFromAggregate(group: AggregatePost): Post {
 }
 
 function previewPostForQuote(xPostId:string,quote?:QuotePost):Post {
-  const author=quote?.author||'原推';const time=quote?.time||'未知时间';
-  return{id:'',xPostId,author,handle:quote?.handle||'',initials:author.slice(0,2).toUpperCase(),avatarUrl:quote?.avatarUrl,media:(quote?.mediaUrls||[]).map((url)=>({type:'image' as const,url})),links:quote?.links||[],time,fullTime:time,category:'其他',source:'按需抓取',sourceUrl:quote?.sourceUrl||`https://x.com/i/web/status/${xPostId}`,text:quote?.text||'原推尚未抓取',translation:quote?.translation,contentTruncated:quote?.contentTruncated===true,unread:false,favorite:false,isRecommended:null,recommendationJobId:null};
+  const author=quote?.author||t('原推');const time=quote?.time||t('未知时间');
+  return{id:'',xPostId,author,handle:quote?.handle||'',initials:author.slice(0,2).toUpperCase(),avatarUrl:quote?.avatarUrl,media:(quote?.mediaUrls||[]).map((url)=>({type:'image' as const,url})),links:quote?.links||[],time,fullTime:time,category:'其他',source:t('按需抓取'),sourceUrl:quote?.sourceUrl||`https://x.com/i/web/status/${xPostId}`,text:quote?.text||'原推尚未抓取',translation:quote?.translation,translationTarget:quote?.translationTarget,contentTruncated:quote?.contentTruncated===true,unread:false,favorite:false,isRecommended:null,recommendationJobId:null};
 }
 
 export function RecommendationBadge({ isRecommended, topic = false }: { isRecommended: boolean | null | undefined; topic?: boolean }) {
   if (isRecommended !== true) return null;
-  return <span data-post-recommendation className={topic?"topic-post-recommendation inline-flex shrink-0 items-center text-xs font-semibold":"inline-flex shrink-0 items-center rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary"} aria-label="推荐帖子">推荐</span>;
+  return <span data-post-recommendation className={topic?"topic-post-recommendation inline-flex shrink-0 items-center text-xs font-semibold":"inline-flex shrink-0 items-center rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary"} aria-label={t('推荐帖子')}>{t('推荐')}</span>;
 }
 
 export function Avatar({ post, large = false, small = false, compact = false, preferHighResolution = false }: { post: Post; large?: boolean; small?: boolean; compact?: boolean; preferHighResolution?: boolean }) {
@@ -575,7 +607,7 @@ export function Avatar({ post, large = false, small = false, compact = false, pr
 }
 
 export function SourceAttribution({ source, youtube = false, podcast=false }: { source: string; youtube?:boolean; podcast?:boolean }) {
-  if(podcast)return <span data-source-platform="xiaoyuzhou" className="text-xs text-muted-foreground">小宇宙</span>;
+  if(podcast)return <span data-source-platform="xiaoyuzhou" className="text-xs text-muted-foreground">{t('小宇宙')}</span>;
   if(youtube)return <span data-source-platform="youtube" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><YouTubePlatformIcon />YouTube</span>;
   return <span data-source-platform="x" className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={`X · ${source}`}><XPlatformIcon className="size-3 shrink-0" /><span className="truncate">{source}</span></span>;
 }
@@ -586,8 +618,8 @@ function InlinePostVideo({ media, post, index, detail, single, className }: { me
   const cover = useVideoCover(post,key);
   return <div data-post-swipe-ignore className={`relative min-w-0 overflow-hidden bg-black ${className}`}>
     {media.posterUrl&&<img src={media.posterUrl} alt="" loading="lazy" decoding="async" draggable={false} className={single?`h-auto w-full object-contain ${detail?'max-h-[70vh]':'max-h-[420px] max-sm:max-h-[380px]'}`:'aspect-square w-full object-contain'} onLoad={handleImageLoad} onError={handleImageError}/>}
-    <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white">视频</span>
-    <button ref={cover} type="button" className="absolute inset-0 grid touch-manipulation place-items-center bg-black/10 text-white" aria-label="播放视频"
+    <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white">{t('视频')}</span>
+    <button ref={cover} type="button" className="absolute inset-0 grid touch-manipulation place-items-center bg-black/10 text-white" aria-label={t('播放视频')}
       onClick={event=>{event.stopPropagation(); if (open) open(post, key, event.currentTarget); else window.open(post.sourceUrl || media.url,'_blank','noopener');}}>
       <span className="grid size-12 place-items-center rounded-full bg-black/75 shadow-lg"><Play className="size-6 fill-current"/></span>
     </button>
@@ -600,7 +632,7 @@ export function PostMedia({ post, detail = false, alignWithAvatarOnMobile = fals
   const single = items.length === 1;
   const singleVideo = single && items[0]?.type === 'video';
   const videoWidthClass = alignWithAvatarOnMobile && !detail ? 'reader-list-video-player' : 'w-full';
-  return <div className={`relative z-10 mt-3 grid overflow-hidden rounded-2xl border border-border bg-muted ${singleVideo ? `${videoWidthClass} grid-cols-1` : single ? 'w-fit max-w-full grid-cols-1 justify-items-start' : 'grid-cols-2'} ${detail ? 'max-w-2xl' : ''}`}>{items.map((media, index) => media.type === 'video' ? <InlinePostVideo key={`${media.type}-${index}-${media.url}`} media={media} post={post} index={index} detail={detail} single={single} className={`${single?'min-h-40':'aspect-square'} ${index > 1 ? 'border-t border-border' : ''} ${index % 2 === 1 ? 'border-l border-border' : ''}`}/> : <button data-post-swipe-ignore key={`${media.type}-${index}`} type="button" className={`block min-w-0 touch-manipulation cursor-zoom-in overflow-hidden ${index > 1 ? 'border-t border-border' : ''} ${index % 2 === 1 ? 'border-l border-border' : ''}`} aria-label={`全屏查看图片 ${index + 1}/${items.length}`} onClick={(event) => { event.stopPropagation();if(retryFailedImage(event.currentTarget.querySelector('img')))return;onOpen(index); }}><img src={media.url} alt="" loading="lazy" decoding="async" draggable={false} className={`${single ? `h-auto w-auto max-w-full object-contain ${detail ? 'max-h-[70vh]' : 'max-h-[420px] max-sm:max-h-[380px]'}` : 'aspect-square w-full object-cover'}`} onLoad={handleImageLoad} onError={handleImageError} /></button>)}</div>;
+  return <div className={`relative z-10 mt-3 grid overflow-hidden rounded-2xl border border-border bg-muted ${singleVideo ? `${videoWidthClass} grid-cols-1` : single ? 'w-fit max-w-full grid-cols-1 justify-items-start' : 'grid-cols-2'} ${detail ? 'max-w-2xl' : ''}`}>{items.map((media, index) => media.type === 'video' ? <InlinePostVideo key={`${media.type}-${index}-${media.url}`} media={media} post={post} index={index} detail={detail} single={single} className={`${single?'min-h-40':'aspect-square'} ${index > 1 ? 'border-t border-border' : ''} ${index % 2 === 1 ? 'border-l border-border' : ''}`}/> : <button data-post-swipe-ignore key={`${media.type}-${index}`} type="button" className={`block min-w-0 touch-manipulation cursor-zoom-in overflow-hidden ${index > 1 ? 'border-t border-border' : ''} ${index % 2 === 1 ? 'border-l border-border' : ''}`} aria-label={`${t('全屏查看图片')} ${index + 1}/${items.length}`} onClick={(event) => { event.stopPropagation();if(retryFailedImage(event.currentTarget.querySelector('img')))return;onOpen(index); }}><img src={media.url} alt="" loading="lazy" decoding="async" draggable={false} className={`${single ? `h-auto w-auto max-w-full object-contain ${detail ? 'max-h-[70vh]' : 'max-h-[420px] max-sm:max-h-[380px]'}` : 'aspect-square w-full object-cover'}`} onLoad={handleImageLoad} onError={handleImageError} /></button>)}</div>;
 }
 
 function PodcastShowNotes({ post, density, onOpen }: { post: Post; density: PostDensity; onOpen: (index: number) => void }) {
@@ -611,7 +643,7 @@ function PodcastShowNotes({ post, density, onOpen }: { post: Post; density: Post
       const i = imageIndex++;
       const image = post.media[i];
       if (!image) return null;
-      return <button key={index} type="button" className="w-fit max-w-full overflow-hidden rounded-xl text-left" aria-label={note.alt || `全屏查看节目配图 ${i+1}`} onClick={event => {
+      return <button key={index} type="button" className="w-fit max-w-full overflow-hidden rounded-xl text-left" aria-label={note.alt || `${t('全屏查看节目配图')} ${i+1}`} onClick={event => {
         if (!retryFailedImage(event.currentTarget.querySelector('img'))) onOpen(i);
       }}><img src={image.url} alt={note.alt} loading="lazy" decoding="async" className="h-auto max-w-full" onLoad={handleImageLoad} onError={handleImageError}/></button>;
     })}
@@ -821,19 +853,19 @@ function ImageViewer({ post, initialIndex, onClose }: { post: Post; initialIndex
     return () => { surface.removeEventListener('touchstart', onTouchStart); surface.removeEventListener('touchmove', onTouchMove); surface.removeEventListener('touchend', onTouchEnd); surface.removeEventListener('touchcancel', onTouchCancel); };
   }, [finishClose, moveZoomedImage, toggleZoom]);
 
-  return <div ref={viewerSurface} className="fixed inset-0 z-[100] h-[100dvh] w-screen max-w-full overflow-hidden bg-black text-white" role="dialog" aria-modal="true" aria-label="图片查看器">
-    <button type="button" className="absolute left-4 z-20 grid size-10 place-items-center rounded-full bg-black/55 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" style={{ top: 'max(1rem, env(safe-area-inset-top))' }} onClick={(event) => { event.stopPropagation(); finishClose(); }} aria-label="关闭图片"><X className="size-6" /></button>
+  return <div ref={viewerSurface} className="fixed inset-0 z-[100] h-[100dvh] w-screen max-w-full overflow-hidden bg-black text-white" role="dialog" aria-modal="true" aria-label={t('图片查看器')}>
+    <button type="button" className="absolute left-4 z-20 grid size-10 place-items-center rounded-full bg-black/55 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" style={{ top: 'max(1rem, env(safe-area-inset-top))' }} onClick={(event) => { event.stopPropagation(); finishClose(); }} aria-label={t('关闭图片')}><X className="size-6" /></button>
     {imageUrls.length > 1 && <div className="absolute left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/55 px-3 py-1 text-sm tabular-nums" style={{ top: 'max(1.25rem, env(safe-area-inset-top))' }}>{index + 1} / {imageUrls.length}</div>}
     <div ref={track} className={`flex h-[100dvh] min-h-0 w-full snap-x snap-mandatory items-stretch overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${zoom.scale > 1 ? 'touch-none overflow-x-hidden snap-none' : 'touch-pan-x'}`} onScroll={(event) => { const width=event.currentTarget.clientWidth;if(width){const next=Math.round(event.currentTarget.scrollLeft/width);indexRef.current=next;setIndex(next);setZoom((current)=>current.imageIndex===next?current:{imageIndex:next,scale:1,originX:50,originY:50,offsetX:0,offsetY:0}); } }}>
-      {imageUrls.map((url, imageIndex) => <div key={url} className="grid h-full min-h-0 min-w-full snap-center place-items-center overflow-hidden px-2 py-16"><img data-viewer-image-index={imageIndex} src={url} alt={`图片 ${imageIndex + 1}/${imageUrls.length}`} draggable={false} className={`max-h-[calc(100dvh-8rem)] max-w-[calc(100vw-1rem)] select-none object-contain transition-transform duration-200 ease-out ${zoom.imageIndex === imageIndex && zoom.scale > 1 ? 'cursor-grab touch-none active:cursor-grabbing' : '[touch-action:pan-x]'}`} style={zoom.imageIndex === imageIndex && zoom.scale > 1 ? { transform: `translate3d(${zoom.offsetX}px, ${zoom.offsetY}px, 0) scale(${zoom.scale})`, transformOrigin: `${zoom.originX}% ${zoom.originY}%` } : undefined} onLoad={handleImageLoad} onError={handleImageError} onPointerDown={(event) => { if (event.pointerType === 'touch' || zoomRef.current.imageIndex !== imageIndex || zoomRef.current.scale <= 1) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); pointerPan.current = { pointerId: event.pointerId, imageIndex, startX: event.clientX, startY: event.clientY, offsetX: zoomRef.current.offsetX, offsetY: zoomRef.current.offsetY }; event.currentTarget.style.transition = 'none'; }} onPointerMove={(event) => { const pan = pointerPan.current; if (!pan || pan.pointerId !== event.pointerId) return; event.preventDefault(); moveZoomedImage(imageIndex, event.currentTarget, pan.offsetX + event.clientX - pan.startX, pan.offsetY + event.clientY - pan.startY); }} onPointerUp={(event) => { if (pointerPan.current?.pointerId !== event.pointerId) return; pointerPan.current = null; event.currentTarget.style.transition = ''; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={(event) => { if (pointerPan.current?.pointerId !== event.pointerId) return; pointerPan.current = null; event.currentTarget.style.transition = ''; }} onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); if (performance.now() - lastTouchZoomAt.current > 500) toggleZoom(imageIndex, event.clientX, event.clientY, event.currentTarget); }} /></div>)}
+      {imageUrls.map((url, imageIndex) => <div key={url} className="grid h-full min-h-0 min-w-full snap-center place-items-center overflow-hidden px-2 py-16"><img data-viewer-image-index={imageIndex} src={url} alt={`${t('图片')} ${imageIndex + 1}/${imageUrls.length}`} draggable={false} className={`max-h-[calc(100dvh-8rem)] max-w-[calc(100vw-1rem)] select-none object-contain transition-transform duration-200 ease-out ${zoom.imageIndex === imageIndex && zoom.scale > 1 ? 'cursor-grab touch-none active:cursor-grabbing' : '[touch-action:pan-x]'}`} style={zoom.imageIndex === imageIndex && zoom.scale > 1 ? { transform: `translate3d(${zoom.offsetX}px, ${zoom.offsetY}px, 0) scale(${zoom.scale})`, transformOrigin: `${zoom.originX}% ${zoom.originY}%` } : undefined} onLoad={handleImageLoad} onError={handleImageError} onPointerDown={(event) => { if (event.pointerType === 'touch' || zoomRef.current.imageIndex !== imageIndex || zoomRef.current.scale <= 1) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); pointerPan.current = { pointerId: event.pointerId, imageIndex, startX: event.clientX, startY: event.clientY, offsetX: zoomRef.current.offsetX, offsetY: zoomRef.current.offsetY }; event.currentTarget.style.transition = 'none'; }} onPointerMove={(event) => { const pan = pointerPan.current; if (!pan || pan.pointerId !== event.pointerId) return; event.preventDefault(); moveZoomedImage(imageIndex, event.currentTarget, pan.offsetX + event.clientX - pan.startX, pan.offsetY + event.clientY - pan.startY); }} onPointerUp={(event) => { if (pointerPan.current?.pointerId !== event.pointerId) return; pointerPan.current = null; event.currentTarget.style.transition = ''; event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={(event) => { if (pointerPan.current?.pointerId !== event.pointerId) return; pointerPan.current = null; event.currentTarget.style.transition = ''; }} onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); if (performance.now() - lastTouchZoomAt.current > 500) toggleZoom(imageIndex, event.clientX, event.clientY, event.currentTarget); }} /></div>)}
     </div>
-    {index > 0 && <button type="button" className="absolute left-3 top-1/2 hidden size-11 -translate-y-1/2 place-items-center rounded-full bg-black/55 hover:bg-white/15 md:grid" onClick={(event) => { event.stopPropagation(); scrollToIndex(index - 1); }} aria-label="上一张图片"><ChevronLeft className="size-7" /></button>}
-    {index < imageUrls.length - 1 && <button type="button" className="absolute right-3 top-1/2 hidden size-11 -translate-y-1/2 place-items-center rounded-full bg-black/55 hover:bg-white/15 md:grid" onClick={(event) => { event.stopPropagation(); scrollToIndex(index + 1); }} aria-label="下一张图片"><ChevronRight className="size-7" /></button>}
+    {index > 0 && <button type="button" className="absolute left-3 top-1/2 hidden size-11 -translate-y-1/2 place-items-center rounded-full bg-black/55 hover:bg-white/15 md:grid" onClick={(event) => { event.stopPropagation(); scrollToIndex(index - 1); }} aria-label={t('上一张图片')}><ChevronLeft className="size-7" /></button>}
+    {index < imageUrls.length - 1 && <button type="button" className="absolute right-3 top-1/2 hidden size-11 -translate-y-1/2 place-items-center rounded-full bg-black/55 hover:bg-white/15 md:grid" onClick={(event) => { event.stopPropagation(); scrollToIndex(index + 1); }} aria-label={t('下一张图片')}><ChevronRight className="size-7" /></button>}
   </div>;
 }
 
 function YouTubeLinkCard({ link, videoId, post, detail, shortLayout, durationSeconds, onOpen }: { link: PostLink; post: Post; videoId: string; detail: boolean; shortLayout?: Post['shortLayout']; durationSeconds?: number; onOpen?: (link: PostLink) => void }) {
-  const title = link.title || 'YouTube 视频';
+  const title = link.title || t('YouTube 视频');
   return <div data-short-layout={shortLayout} className="overflow-hidden rounded-2xl border border-border bg-muted/45" onClick={(event) => event.stopPropagation()}>
     <YouTubePlayback videoId={videoId} post={post} title={title} url={link.url} detail={detail} shortLayout={shortLayout} posterUrl={link.imageUrl} durationSeconds={durationSeconds} />
     {onOpen && <a href={link.url} target="_blank" rel="noopener noreferrer" onClick={(event) => handleArticleLinkClick(event, link, () => onOpen(link))} className="flex min-w-0 items-center gap-2 bg-card px-3 py-2.5 text-left transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -889,8 +921,8 @@ function XBroadcastCard({ post }: { post: Post }) {
 
   if (!broadcastUrl || !post.sourceUrl) return null;
   return <div className="relative z-10 mt-3 max-w-2xl overflow-hidden rounded-2xl border border-border bg-muted/45" onClick={(event) => event.stopPropagation()}>
-    <div ref={embedRef} className="px-2"><blockquote className="twitter-video" data-dnt="true"><a href={post.sourceUrl}>X 视频回放</a></blockquote></div>
-    <a href={broadcastUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 border-t border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground"><ExternalLink className="size-3" />在 X 打开回放</a>
+    <div ref={embedRef} className="px-2"><blockquote className="twitter-video" data-dnt="true"><a href={post.sourceUrl}>{t('X 视频回放')}</a></blockquote></div>
+    <a href={broadcastUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 border-t border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground"><ExternalLink className="size-3" />{t('在 X 打开回放')}</a>
   </div>;
 }
 
@@ -922,7 +954,7 @@ export function PostLinks({ post, detail = false, alignWithAvatarOnMobile = fals
         </span>
       </a>;
     })}
-    {!detail && post.links.length > 2 && <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={(event) => { event.stopPropagation(); onToggle?.(); }}>{expanded ? '收起链接' : `显示另外 ${post.links.length - 2} 个链接`}</button>}
+    {!detail && post.links.length > 2 && <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={(event) => { event.stopPropagation(); onToggle?.(); }}>{expanded ? t('收起链接') : `${t('显示另外')} ${post.links.length - 2} ${t('个链接')}`}</button>}
   </div>;
 }
 
@@ -937,15 +969,15 @@ export function QuotePostCard({ post, detail = false, density, showTranslations 
       {quote.time&&<span className="ml-auto shrink-0 text-xs text-muted-foreground">{quote.time}</span>}
     </span>
     {translatedBody(quote.text, quote.translation, translationReplacesOriginal, showTranslations)&&<DensityText text={translatedBody(quote.text, quote.translation, translationReplacesOriginal, showTranslations)} density={density} className={translatedBodyClassName(quote.translation, translationReplacesOriginal, showTranslations, `${densityClasses.quoteBody} text-post-foreground`, densityClasses.translation)} clampClass={detail?'':'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:5]'} />}
-    {quote.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><DensityText text={quote.translation} density={density} className="" clampClass={detail?'':'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:5]'} /></div>}
-    {quote.contentTruncated&&<span className="mt-1 text-xs text-muted-foreground">原推正文已达到本地保存上限</span>}
+    {quote.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(quote.translationTarget || 'zh') })}</span><DensityText text={quote.translation} density={density} className="" clampClass={detail?'':'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:5]'} /></div>}
+    {quote.contentTruncated&&<span className="mt-1 text-xs text-muted-foreground">{t('原推正文已达到本地保存上限')}</span>}
     {quote.mediaUrls.length>0&&<span className={`mt-3 grid overflow-hidden rounded-xl border border-border bg-muted ${quote.mediaUrls.length===1?'grid-cols-1':'grid-cols-2'}`}>{quote.mediaUrls.map((url,index)=><img key={url} src={url} alt="" loading="lazy" decoding="async" className={`${quote.mediaUrls.length===1?'max-h-72 w-full object-contain':'aspect-square w-full object-cover'} ${index>1?'border-t border-border':''} ${index%2===1?'border-l border-border':''}`} onLoad={handleImageLoad} onError={handleImageError}/>)}</span>}
     {quote.links.length>0&&<span className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">{quote.links.map(link=><span key={link.url} className="break-all"><InlinePostText text={link.url} target={link}/></span>)}</span>}
   </>;
   const className=`relative z-10 mt-3 flex min-w-0 flex-col rounded-2xl border border-border bg-muted/30 p-3 text-sm transition ${quote.sourceUrl||onOpenReference?'hover:bg-muted':''} ${detail?'max-w-2xl':''}`;
   return <div className={className} onClick={onOpenReference?(event)=>{event.stopPropagation();onOpenReference(quote,post);}:undefined}>
     {content}
-    {onOpenReference?<button type="button" className="mt-2 self-start text-xs text-primary hover:underline" onClick={event=>{event.stopPropagation();onOpenReference(quote,post);}} aria-label={quote.xPostId?'在 Silk Reader 打开原推':'补齐并打开原推'}>打开原推</button>:quote.sourceUrl?<a href={quote.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-2 self-start text-xs text-primary hover:underline" onClick={event=>event.stopPropagation()} aria-label="打开被引用的原推">打开原推</a>:null}
+    {onOpenReference?<button type="button" className="mt-2 self-start text-xs text-primary hover:underline" onClick={event=>{event.stopPropagation();onOpenReference(quote,post);}} aria-label={quote.xPostId?t('在 Silk Reader 打开原推'):t('补齐并打开原推')}>{t('打开原推')}</button>:quote.sourceUrl?<a href={quote.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-2 self-start text-xs text-primary hover:underline" onClick={event=>event.stopPropagation()} aria-label={t('打开被引用的原推')}>{t('打开原推')}</a>:null}
   </div>;
 }
 
@@ -953,7 +985,7 @@ function MissingRepostAction({ post, onOpenReference }: { post: Post; onOpenRefe
   // Keep the wrapper's text, links and media until the collector returns its original.
   if (!post.isRepost || post.repost || !/^\d{1,30}$/.test(post.xPostId)) return null;
   return <button type="button" data-post-swipe-ignore className="relative z-10 mt-2 block text-xs text-primary hover:underline"
-    onClick={event => { event.stopPropagation(); onOpenReference('repost', post); }}>补齐并打开原推</button>;
+    onClick={event => { event.stopPropagation(); onOpenReference('repost', post); }}>{t('补齐并打开原推')}</button>;
 }
 
 function RepostPostCard({continuation,post,density,translationReplacesOriginal=false,showTranslations=true,detail=false,bodyPreview,onOpenReference,onOpenArticle}:{continuation?:ReactNode;post:Post;density:PostDensity;translationReplacesOriginal?:boolean;showTranslations?:boolean;detail?:boolean;bodyPreview?:{expanded:boolean;onToggle:()=>void};onOpenReference:(original:QuotePost,parent:Post)=>void;onOpenArticle:(link:PostLink)=>void}) {
@@ -968,16 +1000,16 @@ function RepostPostCard({continuation,post,density,translationReplacesOriginal=f
     if((control&&event.currentTarget.contains(control))||window.getSelection()?.isCollapsed===false)return;
     onOpenReference(original,post);
   }} className={`relative z-10 mt-3 cursor-pointer rounded-2xl border border-border bg-muted/30 p-3 hover:bg-muted ${detail?'max-w-2xl':''}`}>
-    <div className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground"><Repeat2 className="size-3.5" />{post.author} 已转帖 · 原帖</div>
-    <button type="button" className="flex w-full min-w-0 items-center gap-2 text-left hover:underline" onClick={openOriginal} aria-label="在 Silk Reader 打开转帖原帖">
+    <div className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground"><Repeat2 className="size-3.5" />{post.author} {t('已转帖 · 原帖')}</div>
+    <button type="button" className="flex w-full min-w-0 items-center gap-2 text-left hover:underline" onClick={openOriginal} aria-label={t('在 Silk Reader 打开转帖原帖')}>
       <span className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-avatar text-[10px] font-semibold text-avatar-foreground">{original.author.slice(0,2).toUpperCase()}{original.avatarUrl&&<img src={original.avatarUrl} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" onLoad={handleImageLoad} onError={handleImageError}/>}</span>
       <span className="min-w-0 truncate font-semibold">{original.author}</span><span className="min-w-0 truncate text-muted-foreground">{original.handle}</span>{original.time&&<span className="ml-auto shrink-0 text-xs text-muted-foreground">{original.time}</span>}
     </button>
     {!detail&&bodyPreview?<CollapsiblePostBody text={translatedBody(original.text, post.translation, translationReplacesOriginal, showTranslations)} continuation={continuation} density={density} className={translatedBodyClassName(post.translation, translationReplacesOriginal, showTranslations, `${postDensityClasses[density].body} text-post-foreground`, postDensityClasses[density].translation)} expanded={bodyPreview.expanded} onToggle={bodyPreview.onToggle}/>:<DensityText text={translatedBody(original.text, post.translation, translationReplacesOriginal, showTranslations)} density={density} className={translatedBodyClassName(post.translation, translationReplacesOriginal, showTranslations, `${postDensityClasses[density].body} text-post-foreground`, postDensityClasses[density].translation)} />}
-    {original.contentTruncated&&<p className="mt-1 text-xs text-muted-foreground">原帖正文已达到本地保存上限</p>}
+    {original.contentTruncated&&<p className="mt-1 text-xs text-muted-foreground">{t('原帖正文已达到本地保存上限')}</p>}
     {original.mediaUrls.length>0&&<div className={`mt-3 grid overflow-hidden rounded-xl border border-border bg-muted ${original.mediaUrls.length===1?'grid-cols-1':'grid-cols-2'}`}>{original.mediaUrls.map((url,index)=><img key={url} src={url} alt="" loading="lazy" decoding="async" className={original.mediaUrls.length===1?'max-h-72 w-full object-contain':'aspect-square w-full object-cover'} onLoad={handleImageLoad} onError={handleImageError}/>)}</div>}
     <PostLinks post={{...post,links:original.links}} detail={detail} onOpenArticle={onOpenArticle}/>
-    <button type="button" className="mt-2 block text-xs text-primary hover:underline" onClick={openOriginal} aria-label={original.xPostId?'在 Silk Reader 打开原推':'补齐并打开原推'}>打开原推</button>
+    <button type="button" className="mt-2 block text-xs text-primary hover:underline" onClick={openOriginal} aria-label={original.xPostId?t('在 Silk Reader 打开原推'):t('补齐并打开原推')}>{t('打开原推')}</button>
   </div>;
 }
 
@@ -999,14 +1031,14 @@ function sharePostData(post: Post): SharePostData {
 function ReplyParentCard({ continuationFor, post, density, showTranslations = false, translationReplacesOriginal = false, onOpen, onOpenImage, onOpenArticle }: { continuationFor?:(post:Post)=>ReactNode; post: Post; density: PostDensity; showTranslations?: boolean; translationReplacesOriginal?: boolean; onOpen: (post:Post)=>void; onOpenImage:(post:Post,index:number)=>void; onOpenArticle:(link:PostLink)=>void }) {
   const parent=post.replyParent;
   if(!post.replyToXPostId)return null;
-  if(!parent&&isCommentedRepost(post)&&post.repost)return <section className="relative z-10 mt-3 border-l-2 border-border pl-3" aria-label="回复的原帖"><div className="min-w-0 rounded-xl bg-muted/30 p-3"><div className="flex min-w-0 items-center gap-2 text-sm"><span className="truncate font-semibold">{post.repost.author}</span><span className="truncate text-muted-foreground">{post.repost.handle}</span><span className="ml-auto shrink-0 text-xs text-muted-foreground">{post.repost.time}</span></div><DensityText text={post.repost.text} density={density} className={`${postDensityClasses[density].quoteBody} text-post-foreground`} clampClass="overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]" /></div></section>;
-  if(!parent)return <div className="relative z-10 mt-3 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">原帖尚未获取</div>;
+  if(!parent&&isCommentedRepost(post)&&post.repost)return <section className="relative z-10 mt-3 border-l-2 border-border pl-3" aria-label={t('回复的原帖')}><div className="min-w-0 rounded-xl bg-muted/30 p-3"><div className="flex min-w-0 items-center gap-2 text-sm"><span className="truncate font-semibold">{post.repost.author}</span><span className="truncate text-muted-foreground">{post.repost.handle}</span><span className="ml-auto shrink-0 text-xs text-muted-foreground">{post.repost.time}</span></div><DensityText text={post.repost.text} density={density} className={`${postDensityClasses[density].quoteBody} text-post-foreground`} clampClass="overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]" /></div></section>;
+  if(!parent)return <div className="relative z-10 mt-3 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">{t('原帖尚未获取')}</div>;
   const densityClasses=postDensityClasses[density];
-  return <section className="relative z-10 mt-3 border-l-2 border-border pl-3" aria-label="回复的原帖">
+  return <section className="relative z-10 mt-3 border-l-2 border-border pl-3" aria-label={t('回复的原帖')}>
     <div className="block w-full rounded-xl text-left transition hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(event)=>{event.stopPropagation();onOpen(parent);}}>
-      <button type="button" className="flex w-full min-w-0 items-center gap-2 text-left" aria-label="打开回复的原帖" onClick={event=>{event.stopPropagation();onOpen(parent);}}><Avatar post={parent}/><span className="min-w-0 truncate font-semibold">{parent.author}</span><span className="min-w-0 truncate text-sm text-muted-foreground">{parent.handle}</span><span className="ml-auto shrink-0 text-xs text-muted-foreground">{parent.time}</span></button>
+      <button type="button" className="flex w-full min-w-0 items-center gap-2 text-left" aria-label={t('打开回复的原帖')} onClick={event=>{event.stopPropagation();onOpen(parent);}}><Avatar post={parent}/><span className="min-w-0 truncate font-semibold">{parent.author}</span><span className="min-w-0 truncate text-sm text-muted-foreground">{parent.handle}</span><span className="ml-auto shrink-0 text-xs text-muted-foreground">{parent.time}</span></button>
       <DensityText text={translatedBody(parent.text, parent.translation, translationReplacesOriginal, showTranslations)} density={density} className={translatedBodyClassName(parent.translation, translationReplacesOriginal, showTranslations, `${densityClasses.quoteBody} text-post-foreground`, densityClasses.translation)} clampClass="overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]" />
-      {parent.translation?.trim() && showTranslations && !translationReplacesOriginal && <div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><DensityText text={parent.translation} density={density} className="" clampClass="overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]" /></div>}
+      {parent.translation?.trim() && showTranslations && !translationReplacesOriginal && <div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(parent.translationTarget || 'zh') })}</span><DensityText text={parent.translation} density={density} className="" clampClass="overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:6]" /></div>}
       {continuationFor?.(parent)}
     </div>
     <PostLinks post={parent} onOpenArticle={onOpenArticle}/>
@@ -1019,20 +1051,20 @@ function PostSourceLink({href}:{href?:string}) {
   const youtube=/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(href);
   const podcast=/^https:\/\/www\.xiaoyuzhoufm\.com\/episode\/[a-f0-9]{24}$/.test(href);
   if(!youtube&&!podcast&&!isXSourceUrl(href))return null;
-  return <a href={href} target="_blank" rel="noopener noreferrer" aria-label={podcast?'在小宇宙打开':youtube?'在 YouTube 观看':'跳转到 X 原帖'} title={podcast?'在小宇宙打开':youtube?'在 YouTube 观看':'在 X 打开'} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  return <a href={href} target="_blank" rel="noopener noreferrer" aria-label={podcast?t('在小宇宙打开'):youtube?t('在 YouTube 观看'):t('跳转到 X 原帖')} title={podcast?t('在小宇宙打开'):youtube?t('在 YouTube 观看'):t('在 X 打开')} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <ExternalLink className="size-4" aria-hidden="true" />
   </a>;
 }
 
 function ListPostDetailButton({onOpen,compact=false}:{onOpen:()=>void;compact?:boolean}) {
-  return <button type="button" data-post-swipe-ignore data-list-post-detail aria-label="查看详情" title="查看详情" className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${compact?'p-[0.35rem]':'p-2'}`} onClick={(event)=>{event.stopPropagation();onOpen();}}>
+  return <button type="button" data-post-swipe-ignore data-list-post-detail aria-label={t('查看详情')} title={t('查看详情')} className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${compact?'p-[0.35rem]':'p-2'}`} onClick={(event)=>{event.stopPropagation();onOpen();}}>
     <PanelTopOpen className="size-4" aria-hidden="true" />
   </button>;
 }
 
 function PostThread({ continuationFor, posts, density, showTranslations, translationReplacesOriginal, onOpenImage, onOpenReference, onOpenArticle }: { continuationFor:(post:Post)=>ReactNode; posts: Post[]; density: PostDensity; showTranslations: boolean; translationReplacesOriginal: boolean; onOpenImage: (post:Post,index:number)=>void; onOpenReference:(quote:QuotePost|'repost',parent:Post)=>void; onOpenArticle:(link:PostLink)=>void }) {
   if(posts.length===0)return null;const densityClasses=postDensityClasses[density];
-  return <section className="mt-6 border-t border-border" aria-label={`作者后续 ${posts.length} 条`}>
+  return <section className="mt-6 border-t border-border" aria-label={`${t('作者后续')} ${posts.length} ${t('条')}`}>
     {posts.map((post,index)=><article key={post.id} className="relative flex gap-3.5 py-5">
       <div className="relative shrink-0">{index<posts.length-1&&<span className="absolute left-1/2 top-10 -bottom-5 w-px -translate-x-1/2 bg-border"/>}<Avatar post={post}/></div>
       <div className="min-w-0 flex-1">
@@ -1040,12 +1072,12 @@ function PostThread({ continuationFor, posts, density, showTranslations, transla
         {post.isRecommended === true && <div className="mt-2"><RecommendationBadge isRecommended={post.isRecommended} /></div>}
         <DensityText text={translatedBody(post.text, post.translation, translationReplacesOriginal, showTranslations)} density={density} className={translatedBodyClassName(post.translation, translationReplacesOriginal, showTranslations, `${densityClasses.body} text-post-foreground`, postDensityClasses[density].translation)} />
         {translationReplacesOriginal&&post.translationCursor&&continuationFor(post)}
-        {post.contentTruncated&&<p className="mt-2 text-xs text-muted-foreground">本段正文在保存时超出本地上限，已保留可用部分</p>}
+        {post.contentTruncated&&<p className="mt-2 text-xs text-muted-foreground">{t('本段正文在保存时超出本地上限，已保留可用部分')}</p>}
         <MissingRepostAction post={post} onOpenReference={onOpenReference} />
         <PostLinks post={post} detail onOpenArticle={onOpenArticle}/>
         <QuotePostCard showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={post} detail density={density} onOpenReference={onOpenReference}/>
         <PostMedia post={post} detail onOpen={(mediaIndex)=>onOpenImage(post,mediaIndex)}/>
-        {post.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>}
+        {post.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(post.translationTarget || 'zh') })}</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>}
         <PostSourceLink href={post.sourceUrl} />
       </div>
     </article>)}
@@ -1143,7 +1175,7 @@ function SwipeablePost({ post, removeOnRead, pending = false, swipeDisabled = fa
 
   return <div ref={shellRef} data-post-swipe={swipeDisabled ? undefined : ''} data-post-swipe-disabled={swipeDisabled ? 'true' : undefined} className="relative overflow-hidden border-b border-border [touch-action:pan-y]">
     {!swipeDisabled&&<div className="pointer-events-none absolute inset-0" aria-hidden="true">
-      <div className="post-swipe-action post-swipe-action-read absolute inset-0 bg-primary"><div className="post-swipe-label absolute right-0 flex items-center gap-2 whitespace-nowrap px-6 font-medium text-primary-foreground"><span>{post.unread?'已读':'未读'}</span>{pending?<LoaderCircle className="size-5 animate-spin"/>:post.unread?<Check className="size-5"/>:<RotateCcw className="size-5"/>}</div></div>
+      <div className="post-swipe-action post-swipe-action-read absolute inset-0 bg-primary"><div className="post-swipe-label absolute right-0 flex items-center gap-2 whitespace-nowrap px-6 font-medium text-primary-foreground"><span>{post.unread?t('已读'):t('未读')}</span>{pending?<LoaderCircle className="size-5 animate-spin"/>:post.unread?<Check className="size-5"/>:<RotateCcw className="size-5"/>}</div></div>
     </div>}
     <article ref={surfaceRef} data-timeline-key={post.xPostId} data-post-id={post.id} data-topic-progress-post={progressRow ? post.id : undefined} data-unread={post.unread ? 'true' : 'false'} className={`${className} relative z-[1] bg-card`} onClick={(event) => onSelect(post,event)}>
       {children}
@@ -1232,7 +1264,7 @@ function SwipeableGroup({ unread, removeOnRead, pending = false, swipeDisabled =
 
   return <div ref={shellRef} data-post-swipe={swipeDisabled ? undefined : ''} data-post-swipe-disabled={swipeDisabled ? 'true' : undefined} data-aggregate-group="" className={`relative overflow-hidden [touch-action:pan-y] ${className}`}>
     {!swipeDisabled&&<div className="pointer-events-none absolute inset-0" aria-hidden="true">
-      <div className="post-swipe-action post-swipe-action-read absolute inset-0 bg-primary"><div className="post-swipe-label absolute right-0 flex items-center gap-2 whitespace-nowrap px-6 font-medium text-primary-foreground"><span>{unread?'已读':'未读'}</span>{pending?<LoaderCircle className="size-5 animate-spin"/>:unread?<Check className="size-5"/>:<RotateCcw className="size-5"/>}</div></div>
+      <div className="post-swipe-action post-swipe-action-read absolute inset-0 bg-primary"><div className="post-swipe-label absolute right-0 flex items-center gap-2 whitespace-nowrap px-6 font-medium text-primary-foreground"><span>{unread?t('已读'):t('未读')}</span>{pending?<LoaderCircle className="size-5 animate-spin"/>:unread?<Check className="size-5"/>:<RotateCcw className="size-5"/>}</div></div>
     </div>}
     <div ref={surfaceRef} className={`relative z-[1] bg-card ${surfaceClassName}`}>
       {children}
@@ -1244,11 +1276,11 @@ function QualityRangeSlider({ value, accent, onChange }: { value: [number,number
   const [minimum,maximum]=value;
   const variables={ '--quality-start':`${minimum*10}%`, '--quality-end':`${maximum*10}%`, '--quality-accent':accent, '--quality-track':`color-mix(in srgb, ${accent} 15%, transparent)` } as CSSProperties;
   return <div>
-    <div className="mb-2 flex items-center justify-between gap-3"><span className="text-sm font-semibold" style={{color:accent}}>质量区间</span><span className="rounded-full px-2.5 py-0.5 text-sm font-bold shadow-sm" style={{color:accent,backgroundColor:`color-mix(in srgb, ${accent} 10%, var(--card))`}}>{minimum}–{maximum}</span></div>
+    <div className="mb-2 flex items-center justify-between gap-3"><span className="text-sm font-semibold" style={{color:accent}}>{t('质量区间')}</span><span className="rounded-full px-2.5 py-0.5 text-sm font-bold shadow-sm" style={{color:accent,backgroundColor:`color-mix(in srgb, ${accent} 10%, var(--card))`}}>{minimum}–{maximum}</span></div>
     <div className="quality-range quality-range--glow" style={variables}>
       <div className="quality-range-track"><div className="quality-range-active" /></div>
-      <input className="quality-range-input" type="range" min="0" max="10" step="1" value={minimum} aria-label="质量最低分" onChange={(event)=>onChange([Math.min(Number(event.target.value),maximum),maximum])} />
-      <input className="quality-range-input" type="range" min="0" max="10" step="1" value={maximum} aria-label="质量最高分" onChange={(event)=>onChange([minimum,Math.max(Number(event.target.value),minimum)])} />
+      <input className="quality-range-input" type="range" min="0" max="10" step="1" value={minimum} aria-label={t('质量最低分')} onChange={(event)=>onChange([Math.min(Number(event.target.value),maximum),maximum])} />
+      <input className="quality-range-input" type="range" min="0" max="10" step="1" value={maximum} aria-label={t('质量最高分')} onChange={(event)=>onChange([minimum,Math.max(Number(event.target.value),minimum)])} />
     </div>
     <div className="quality-scale mt-1.5 text-[10px]" style={{color:accent}}><div className="relative h-4">{[0,5,10].map((score)=><span key={score} className="absolute -translate-x-1/2" style={{left:`${score*10}%`}}>{score}</span>)}</div></div>
   </div>;
@@ -1260,10 +1292,10 @@ function QualityHistogram({ counts, range, accent, loading, unscored }: { counts
   const active=(score:number)=>score>=range[0]&&score<=range[1];
   const tone=(score:number,strong=true)=>active(score)?accent:`color-mix(in srgb, ${accent} ${strong?22:12}%, transparent)`;
   const height=(count:number)=>Math.max(count?3:2,count/scaleMaximum*46);
-  return <div className="mb-4" aria-label="每个质量分值的帖子数量">
-    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>分值分布 · 峰值 {maximumCount.toLocaleString('zh-CN')}</span><span>{loading?'正在刷新…':`未评分 ${unscored}`}</span></div>
+  return <div className="mb-4" aria-label={t('每个质量分值的帖子数量')}>
+    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{t('分值分布 · 峰值')} {maximumCount.toLocaleString(locale())}</span><span>{loading?t('正在刷新…'):`${t('未评分')} ${unscored}`}</span></div>
     <div className="quality-scale" aria-busy={loading}>
-      <div className="relative h-14 border-b border-border/70">{counts.map((count,score)=><div key={score} className="quality-histogram-bar rounded-t-sm transition-[height,opacity]" title={`${score} 分：${count} 条`} style={{left:`${score*10}%`,height:`${height(count)}px`,backgroundColor:tone(score),opacity:loading?.55:1}}/>)}</div>
+      <div className="relative h-14 border-b border-border/70">{counts.map((count,score)=><div key={score} className="quality-histogram-bar rounded-t-sm transition-[height,opacity]" title={`${score} ${t('分：')}${count} ${t('条')}`} style={{left:`${score*10}%`,height:`${height(count)}px`,backgroundColor:tone(score),opacity:loading?.55:1}}/>)}</div>
       <div className="relative mt-1 h-3 text-[9px] leading-none text-muted-foreground">{counts.map((_,score)=><span key={score} className="absolute -translate-x-1/2" style={{left:`${score*10}%`}}>{score}</span>)}</div>
     </div>
   </div>;
@@ -1281,6 +1313,10 @@ const detailPageIdFromLocation = () => {
   return id??null;
 };
 const postIdFromLocation = () => { const pageId=detailPageIdFromLocation();if(pageId)return pageId;const value=new URLSearchParams(window.location.search).get('post');return value&&(/^\d{1,30}$/.test(value)||isYouTubePost(value)||podcastIdFromKey(value))?value:null; };
+const authorIdFromLocation = () => {
+  const id=new URLSearchParams(window.location.search).get('userId');
+  return id && /^[1-9]\d{0,24}$/.test(id) ? id : undefined;
+};
 const authorHandleFromLocation = () => { const value=new URLSearchParams(window.location.search).get('author')?.trim()||'';return podcastIdFromKey(value)||youtubeAuthorRef(value)||/^@?[A-Za-z0-9_]{1,32}$/.test(value)?value:null; };
 
 export default function Home() {
@@ -1313,6 +1349,12 @@ export default function Home() {
   const [qualityUnscored, setQualityUnscored] = useState(0);
   const [qualityStatsLoading, setQualityStatsLoading] = useState(false);
   const [authorFilter, setAuthorFilter] = useState<string | null>(() => authorHandleFromLocation());
+  const [authorId,setAuthorId]=useState(authorIdFromLocation);
+  const authorIdRef=useRef(authorId);
+  function rememberAuthorId(userId?:string) {
+    authorIdRef.current=userId;
+    setAuthorId(userId);
+  }
   const podcastAuthorId=podcastIdFromKey(authorFilter);
   const authorChannelId = podcastAuthorId || youtubeAuthorRef(authorFilter);
   const manualYouTube = youtubeManualSourceId(authorChannelId);
@@ -1328,12 +1370,14 @@ export default function Home() {
   function setAuthorFetch(result: AuthorFetchState, key = authorFilter) {
     setAuthorJob({...result, key});
   }
+  const [authorProfile,setAuthorProfile]=useState<{userId:string;handle:string}>();
+  const currentAuthorHandle = authorId && authorProfile?.userId === authorId ? authorProfile.handle : authorFilter;
   const [authorBlocked, setAuthorBlocked] = useState(false);
   const [authorBlockSaving, setAuthorBlockSaving] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const {choose:chooseCollector,menu:collectorMenu}=useSelectCollector()
   const {rows:collectors,setup:collectorSetup}=useCollectors()
-  const configuredX=collectors.filter(c=>c.enabled&&((c.kind==='x-api'&&c.accountId)))
+  const configuredX=collectors.filter(c=>matchesPlatform(c,'x'))
   const searchInstances=collectors.filter(c=>c.enabled&&(c.kind!=='x-api'||c.accountId)&&c.capabilities.includes('keyword_search'))
   const xUnavailable=configuredX.length===1?configuredX[0].reason:''
   const [searchInstance,setSearchInstance]=useState<number>()
@@ -1535,7 +1579,7 @@ export default function Home() {
   const categoryPercentages = useMemo(()=>{
     const stats=categoryStats??[];
     const total=stats.reduce((sum,item)=>sum+item.count,0);
-    const formatter=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1});
+    const formatter=new Intl.NumberFormat(locale(),{maximumFractionDigits:1});
     return Object.fromEntries(stats.map(({category,count})=>{
       const percent=count/total*100;
       return [category,percent<0.1?'<0.1%':formatter.format(percent)+'%'];
@@ -1627,12 +1671,12 @@ export default function Home() {
     url.searchParams.set('author', key);
     window.history.replaceState(window.history.state, '', url);
     authorFilterRef.current = key;
-    setAuthorFilter(key);
+    rememberAuthorId();setAuthorFilter(key);
     return true;
   }
 
   useEffect(() => { authorFilterRef.current = authorFilter; }, [authorFilter]);
-  useLayoutEffect(()=>{if(authorFilter)scrollReaderWindow({top:0,behavior:'auto'});},[authorFilter]);
+  useLayoutEffect(()=>{if(authorFilter)scrollReaderWindow({top:0,behavior:'auto'});},[authorFilter,authorId]);
   useEffect(() => {
     setAuthorJob(current => authorChannelId && current?.key === authorFilter ? current : null);
     setAuthorBlocked(false);
@@ -1642,7 +1686,7 @@ export default function Home() {
     const controller = new AbortController();
     const endpoint = authorChannelId
       ? `${channelEndpoint}/channel/${encodeURIComponent(authorChannelId)}`
-      : `/api/authors/${encodeURIComponent(authorFilter.replace(/^@/, ''))}`;
+      : `/api/authors/${encodeURIComponent(authorFilter.replace(/^@/, ''))}` + (authorId?'?userId='+authorId:'');
     async function loadAuthor() {
       // If navigation returned during a save, read the category after it settles.
       if (authorChannelId) await authorCategorySave.current;
@@ -1650,8 +1694,9 @@ export default function Home() {
       try {
         const response = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' });
         if (!response.ok) return;
-        const data = await response.json() as { blocked?: boolean; id?: number; collectorInstanceId?: number; name?: string; category?: string; manageable?: boolean; channelId?: string; handle?: string; refresh?: AuthorFetchState };
+        const data = await response.json() as { blocked?: boolean; authorHandle?: string; id?: number; collectorInstanceId?: number; name?: string; category?: string; manageable?: boolean; channelId?: string; handle?: string; refresh?: AuthorFetchState };
         if (controller.signal.aborted || adoptResolvedAuthor(data.channelId)) return;
+        if (!authorChannelId && authorId && data.authorHandle) setAuthorProfile({userId:authorId,handle:data.authorHandle});
         setAuthorBlocked(data.blocked === true);
         if (authorFilter && authorChannelId && typeof data.id === 'number' && typeof data.name === 'string') {
           setAuthorChannel({ key: authorFilter, id: data.id, collectorInstanceId: data.collectorInstanceId, name: data.name, handle: data.handle, category: data.category ?? '', manageable: data.manageable === true });
@@ -1663,7 +1708,7 @@ export default function Home() {
     }
     void loadAuthor();
     return () => controller.abort();
-  }, [authorFilter, authorChannelId, channelEndpoint, subscriptionRevision]);
+  }, [authorFilter, authorId, authorChannelId, channelEndpoint, subscriptionRevision]);
 
   useEffect(() => {
     if (!authorChannelId || authorFetch.status !== 'success') return;
@@ -1675,7 +1720,7 @@ export default function Home() {
 
   const listEmpty = (showingAggregates ? visibleTimelineEntries.length : visiblePosts.length) === 0 && !loadingPosts && !postsError;
   const emptyChannelError = listEmpty && manualYouTube && !authorBlocked && authorFetch.status === 'failed'
-    ? authorFetch.error || '频道补抓失败' : null;
+    ? authorFetch.error || t('频道补抓失败') : null;
   const authorRefreshPending = ['queued','fetching','classifying','waiting_collector'].includes(authorFetch.status);
   useEffect(() => {
     if (!authorChannelId || !authorRefreshPending) return;
@@ -1688,7 +1733,7 @@ export default function Home() {
         });
         if (controller.signal.aborted) return;
         if (response.status === 404) {
-          setAuthorFetch({ status: 'failed', error: '频道已移除' });
+          setAuthorFetch({ status: 'failed', error: t('频道已移除') });
           return;
         }
         if (!response.ok) throw new Error();
@@ -1959,7 +2004,7 @@ export default function Home() {
       diagnostic?.failed(error);
       if(automatic){
         if(context.identity===readContext.current.identity){ids.filter(id=>(confirmedReaderFields.current.get(id)?.revision??0)<=requestRevision).forEach(id=>autoReadFailed.current.add(id));setAutoReadFailures(new Set(autoReadFailed.current));}
-      }else setReaderActionError('已读状态保存失败，请重试');
+      }else setReaderActionError(t('已读状态保存失败，请重试'));
       return false;
     } finally {if(automatic)ids.forEach(id=>autoReadInFlight.current.delete(id));release();write.finish();if(!isRead)visibleReader.current?.refresh();}
   }
@@ -2015,7 +2060,7 @@ export default function Home() {
     applyListFilters(nextOnlyFavorites, switched.nextState.category, switched.filters);
     if(authorFilterRef.current)invalidateListRequests();
     timelineSnapshot.current=null;skipNextTimelineFetch.current=false;authorFilterRef.current=null;
-    setAuthorFilter(null);setSelected(null);setQualityPanelOpen(false);
+    rememberAuthorId();setAuthorFilter(null);setSelected(null);setQualityPanelOpen(false);
     if(!keepProgress&&(window.location.pathname!=='/'||window.location.search))window.history.pushState({},'', '/');
     setView('timeline');
   }
@@ -2064,8 +2109,8 @@ export default function Home() {
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
     const register = (tool: object) => void Promise.resolve(context.registerTool(tool, { signal: lifecycle.signal })).catch(() => undefined);
-    register({ name: 'mark_post_read', title: '标记帖子已读', description: '按页面中的帖子 ID 将一条帖子标记为已读。', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute: (input: unknown) => { const id = String((input as { id?: string }).id ?? ''); return confirmRead([id],true,true).then(ok=>({id,isRead:ok})); } });
-    register({ name: 'set_post_favorite', title: '设置帖子收藏', description: '按页面中的帖子 ID 收藏或取消收藏。', inputSchema: { type: 'object', properties: { id: { type: 'string' }, favorite: { type: 'boolean' } }, required: ['id', 'favorite'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute: (input: unknown) => { const value = input as { id?: string; favorite?: boolean }; const id = String(value.id ?? ''); const favorite = value.favorite === true; return toggleFavorite(id,favorite).then(ok=>({id,favorite,ok})); } });
+    register({ name: 'mark_post_read', title: t('标记帖子已读'), description: t('按页面中的帖子 ID 将一条帖子标记为已读。'), inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute: (input: unknown) => { const id = String((input as { id?: string }).id ?? ''); return confirmRead([id],true,true).then(ok=>({id,isRead:ok})); } });
+    register({ name: 'set_post_favorite', title: t('设置帖子收藏'), description: t('按页面中的帖子 ID 收藏或取消收藏。'), inputSchema: { type: 'object', properties: { id: { type: 'string' }, favorite: { type: 'boolean' } }, required: ['id', 'favorite'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute: (input: unknown) => { const value = input as { id?: string; favorite?: boolean }; const id = String(value.id ?? ''); const favorite = value.favorite === true; return toggleFavorite(id,favorite).then(ok=>({id,favorite,ok})); } });
     return () => lifecycle.abort();
   }, []);
 
@@ -2083,7 +2128,9 @@ export default function Home() {
       setView(viewFromPath(window.location.pathname));
       const previousAuthor=authorFilterRef.current;const nextAuthor=authorHandleFromLocation();
       if (window.location.pathname === '/settings') settingsNavigation.restore();
-      if(previousAuthor!==nextAuthor)invalidateListRequests();
+      const nextId=nextAuthor?authorIdFromLocation():undefined;
+      if(previousAuthor!==nextAuthor || nextId!==authorIdRef.current)invalidateListRequests();
+      rememberAuthorId(nextId);
       authorFilterRef.current=nextAuthor;setAuthorFilter(nextAuthor);
       const xPostId=postIdFromLocation();
       setGroupDetail(state=>state&&state.focusXId===xPostId&&window.history.state?.silkAggregateDetail===state.key?state:null);
@@ -2101,23 +2148,23 @@ export default function Home() {
       }
       if(!xPostId){setSelected(null);return;}
       fetch(podcastIdFromKey(xPostId)?`/api/posts/podcast/${xPostId.slice(4)}`:isYouTubePost(xPostId)?`/api/posts/youtube/${encodeURIComponent(xPostId.slice(3))}`:`/api/posts/x/${encodeURIComponent(xPostId)}`).then(async(response)=>{
-        if(response.status===404&&podcastIdFromKey(xPostId))throw new Error('该单集已不可用。');
-        if(response.status===404&&isYouTubePost(xPostId))throw new Error('这个 YouTube 视频已不可用。');
+        if(response.status===404&&podcastIdFromKey(xPostId))throw new Error(t('该单集已不可用。'));
+        if(response.status===404&&isYouTubePost(xPostId))throw new Error(t('这个 YouTube 视频已不可用。'));
         if(response.status===404)return null;
-        if(!response.ok)throw new Error(`读取帖子失败（${response.status}），请重试。`);
+        if(!response.ok)throw new Error(`${t('读取帖子失败（')}${response.status}${t('），请重试。')}`);
         return await response.json() as {post?:Record<string,unknown>;threadPosts?:Array<Record<string,unknown>>};
       }).then((data)=>{
         if(version!==requestVersion||navigationGeneration!==detailNavigationGeneration.current||postIdFromLocation()!==xPostId)return;
         if(data===null){setSelected(previewPostForQuote(xPostId));return;}
-        const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error('帖子数据无效，请重试。');setSelected(post);
+        const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error(t('帖子数据无效，请重试。'));setSelected(post);
         const detail=groupDetailRef.current;
         if(post.unread&&(!detail||detail.focusXId!==xPostId||detail.key!==xPostId||detail.rootReadable))void confirmRead([post.id],true,true);
       }).catch((error)=>{if(version===requestVersion&&navigationGeneration===detailNavigationGeneration.current&&postIdFromLocation()===xPostId){
         if(isYouTubePost(xPostId)||podcastIdFromKey(xPostId)){
-          setSelected(null);setLinkRoutingError(error instanceof Error?error.message:'读取视频失败，请重试。');
+          setSelected(null);setLinkRoutingError(error instanceof Error?error.message:t('读取视频失败，请重试。'));
         }else{
           setSelected(previewPostForQuote(xPostId));
-          setReferenceDetailFetch({xPostId,status:'failed',error:error instanceof Error?error.message:'读取帖子失败，请检查网络后重试。'});
+          setReferenceDetailFetch({xPostId,status:'failed',error:error instanceof Error?error.message:t('读取帖子失败，请检查网络后重试。')});
         }
       }});
     };
@@ -2171,7 +2218,7 @@ export default function Home() {
     setRefreshNotice(null);
     if(pullSurface.current){pullSurface.current.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';pullSurface.current.style.transform='translate3d(0, 48px, 0)';}
     if(pullIcon.current)pullIcon.current.style.transform='';
-    if(pullLabel.current)pullLabel.current.textContent='正在刷新…';
+    if(pullLabel.current)pullLabel.current.textContent=t('正在刷新…');
     setPullRefreshing(true);
     return generation;
   },[]);
@@ -2181,7 +2228,7 @@ export default function Home() {
     if(filterRefreshTimer.current!==null)window.clearTimeout(filterRefreshTimer.current);
     filterRefreshStartedAt.current=null;filterRefreshTimer.current=null;
     pullRefreshingRef.current=false;pullDistanceRef.current=0;setPullRefreshing(false);
-    if(pullLabel.current)pullLabel.current.textContent='下拉刷新';
+    if(pullLabel.current)pullLabel.current.textContent=t('下拉刷新');
     const surface=pullSurface.current;
     if(surface){surface.style.transition='transform 180ms cubic-bezier(.2,.8,.2,1)';surface.style.transform='translate3d(0, 0, 0)';}
     if(pullResetTimer.current!==null)window.clearTimeout(pullResetTimer.current);
@@ -2222,7 +2269,7 @@ export default function Home() {
       surface.style.transform = `translate3d(0, ${distance}px, 0)`;
       surface.style.willChange = 'transform';
       if (pullIcon.current) pullIcon.current.style.transform = `rotate(${Math.min(180, distance * 2.8)}deg)`;
-      if (pullLabel.current) pullLabel.current.textContent = distance >= pullRefreshThreshold ? '松开刷新' : '下拉刷新';
+      if (pullLabel.current) pullLabel.current.textContent = distance >= pullRefreshThreshold ? t('松开刷新') : t('下拉刷新');
     };
     const queuePull = (distance: number) => {
       pendingDistance = distance;
@@ -2233,7 +2280,7 @@ export default function Home() {
       if (animationFrame !== null) { window.cancelAnimationFrame(animationFrame); animationFrame = null; }
       const surface = pullSurface.current;
       if (surface) { surface.style.transition = 'transform 180ms cubic-bezier(.2,.8,.2,1)'; surface.style.transform = 'translate3d(0, 0, 0)'; }
-      if (pullLabel.current) pullLabel.current.textContent = '下拉刷新';
+      if (pullLabel.current) pullLabel.current.textContent = t('下拉刷新');
       if (pullResetTimer.current !== null) window.clearTimeout(pullResetTimer.current);
       pullResetTimer.current = window.setTimeout(() => {
         const current = pullSurface.current;
@@ -2438,7 +2485,7 @@ export default function Home() {
   const timelineQuery = useMemo(() => { const query=new URLSearchParams(contentQuery);query.set('limit',String(pageSize));if(onlyUnread)query.set('unread','1');if(onlyFavorites){query.set('favorite','1');if(favoriteFilter!=='all')query.set('favoriteKind',favoriteFilter);}if(dateRange!=='all')query.set('dateRange',dateRange);if(qualityRange[0]!==0||qualityRange[1]!==10){query.set('qualityMin',String(qualityRange[0]));query.set('qualityMax',String(qualityRange[1]));}if(category!=='全部')query.set('category',category);if(searchQuery)query.set('q',searchQuery);return query.toString(); }, [contentQuery,onlyUnread,onlyFavorites,favoriteFilter,dateRange,qualityRange,category,searchQuery]);
   const aggregateQuery = useMemo(() => { const query=new URLSearchParams(onlyFavorites?'':contentQuery);query.set('limit',String(pageSize));query.set('sort',aggregateSort);if(onlyUnread)query.set('unread','1');if(dateRange!=='all')query.set('dateRange',dateRange);if(qualityRange[0]!==0||qualityRange[1]!==10){query.set('qualityMin',String(qualityRange[0]));query.set('qualityMax',String(qualityRange[1]));}if(category!=='全部')query.set('category',category);if(searchQuery)query.set('q',searchQuery);return query.toString(); }, [contentQuery,onlyFavorites,aggregateSort,onlyUnread,dateRange,qualityRange,category,searchQuery]);
   aggregateQueryRef.current=aggregateQuery;
-  const postQuery = useMemo(() => authorFilter ? new URLSearchParams({limit:String(pageSize),author:authorFilter}).toString() : timelineQuery, [authorFilter,timelineQuery]);
+  const postQuery = useMemo(() => authorFilter ? new URLSearchParams({limit:String(pageSize),author:authorFilter,...(authorId ? {userId:authorId} : {})}).toString() : timelineQuery, [authorFilter,authorId,timelineQuery]);
   const xRun=xSearchVisible && keywordSearch.state.count>0 ? keywordSearch.state.id : undefined;
   const listQuery = xRun ? 'phase='+keywordSearch.state.status : compact.listQuery ?? (showingAggregates ? aggregateQuery : postQuery);
   const listPath = xRun ? '/api/reader-search/'+encodeURIComponent(xRun)+'/posts' : compact.listPath ?? (showingAggregates ? '/api/timeline-entries' : '/api/posts');
@@ -2446,6 +2493,9 @@ export default function Home() {
   const diagnostics = useMemo(() => view === 'timeline' && readDebugMode().enabled
     ? new ReadDiagnostics() : undefined, [view, loadedListIdentity]);
   const currentListIdentity=`${listPath}?${listQuery}#${refreshVersion}`;
+  // The query includes both handle and stable id. A refresh changes only
+  // the version suffix, so it can keep the current author's cards on screen.
+  const authorListReady = !authorFilter || loadedListIdentity.startsWith(`${listPath}?${listQuery}#`);
   const toolbarTaps = useMemo(() => toolbarTopGesture(scrollToListTop), [currentListIdentity, view]);
   // The phase triggers a new request, but the loaded cards belong to the same search job.
   const xResultPageReady=Boolean(xRun&&loadedListIdentity.startsWith(`${listPath}?`));
@@ -2480,6 +2530,12 @@ export default function Home() {
     const identity=`${listPath}?${listQuery}`;
     const previous=previousFilterIdentity.current;
     previousFilterIdentity.current=identity;
+    if (authorFilter && previous !== identity) {
+      setRefreshNotice(null);
+      if (pullRefreshingRef.current) finishPullRefresh();
+      setLoadingPosts(true);
+      setPostsError('');
+    }
     if(compact.blocked&&filterRefreshStartedAt.current!==null){
       if(filterRefreshTimer.current!==null){window.clearTimeout(filterRefreshTimer.current);filterRefreshTimer.current=null;}
       filterRefreshStartedAt.current=null;pullRefreshingRef.current=false;pullDistanceRef.current=0;setPullRefreshing(false);
@@ -2487,7 +2543,7 @@ export default function Home() {
     }
     if(previous===null||previous===identity||view!=='timeline'||authorFilter||compact.blocked||xSearchVisible||skipNextTimelineFetch.current)return;
     startPullRefresh();
-  },[listPath,listQuery,view,authorFilter,compact.blocked,xSearchVisible,startPullRefresh]);
+  },[listPath,listQuery,view,authorFilter,compact.blocked,xSearchVisible,startPullRefresh,finishPullRefresh]);
   const feedProgressData=useMemo(()=>{
     const ready=loadedListIdentity===currentListIdentity;
     const keys=showingAggregates?entryOrder.map(entry=>entry.key):posts.map(post=>post.xPostId);
@@ -2553,7 +2609,7 @@ export default function Home() {
     try {
       if(!await confirmRead(ids.map(String),true))throw new Error();
       if(compactListIdentity.current===identity){setAutoReadRetained(new Set());setRefreshVersion(value=>value+1);}
-    } catch {setListReadError('列表一键已读提交失败，请重试。');}
+    } catch {setListReadError(t('列表一键已读提交失败，请重试。'));}
     finally {listReadPending.current=false;setListReadBusy(false);}
   }
   const qualityStatsQuery = useMemo(()=>{const query=new URLSearchParams(showingAggregates?aggregateQuery:timelineQuery);query.delete('qualityMin');query.delete('qualityMax');query.set('qualityStats','1');query.set('limit','1');return query.toString();},[aggregateQuery,showingAggregates,timelineQuery]);
@@ -2656,7 +2712,7 @@ export default function Home() {
       if(previous?.categoryScope!==categoryScope)setCategoryStats(null);
     }
     const requestRevision=readerMutationRevision.current;
-    const refreshGeneration=view==='timeline'&&!detailPage&&!xSearchVisible?startPullRefresh():pullRefreshGeneration.current;
+    const refreshGeneration=view==='timeline'&&!detailPage&&!xSearchVisible&&(!authorFilter||authorListReady)?startPullRefresh():pullRefreshGeneration.current;
     readerJson<{posts?:Array<Record<string,unknown>>;entries?:Array<Record<string,unknown>>;total?:number;unreadTotal?:number;nextCursor?:string|null;tailCursor?:string|null;categoryStats?:unknown;summaryContext?:string}>(`${listPath}?${listQuery}${(showingAggregates&&!compact.inTopic)?'&includeSummary=0':''}`,controller.signal).then((data)=>{
       if(controller.signal.aborted||requestGeneration!==listRequestGeneration.current)return;
       const nextUnreadTotal=Number(data.unreadTotal)||0;
@@ -2680,7 +2736,11 @@ export default function Home() {
         setAggregates([]);
         setMembersByKey({});
       }
-      if(requestRevision===readerMutationRevision.current&&(!showingAggregates||compact.inTopic)){setPostTotal(Number(data.total)||0);setUnreadTotal(nextUnreadTotal);}setLoadedListIdentity(currentListIdentity);if(!compact.inTopic&&!showingAggregates)setCategoryStats(parseCategoryStats(data.categoryStats));setNextCursor(typeof data.nextCursor==='string'?data.nextCursor:null);if(data.tailCursor)setTailCursor(data.tailCursor);
+      if((authorFilter||requestRevision===readerMutationRevision.current)&&(!showingAggregates||compact.inTopic)){
+        setPostTotal(Number(data.total)||0);
+        if(requestRevision===readerMutationRevision.current)setUnreadTotal(nextUnreadTotal);
+      }
+      setLoadedListIdentity(currentListIdentity);if(!compact.inTopic&&!showingAggregates)setCategoryStats(parseCategoryStats(data.categoryStats));setNextCursor(typeof data.nextCursor==='string'?data.nextCursor:null);if(data.tailCursor)setTailCursor(data.tailCursor);
       // Only a fresh first page supersedes local edits. Pagination, statistics
       // and returning from an author must not discard a retained category.
       if(!authorFilter||!timelineSnapshot.current)setCategoryEdits(edits=>edits.size
@@ -2697,13 +2757,13 @@ export default function Home() {
       const loadIdentity=`${listPath}?${listQuery}#${refreshVersion}`;
       if(!xSearchVisible&&unreadNoticeEnabled&&compact.mode==='normal'&&lastNotifiedListLoad.current!==loadIdentity){
         lastNotifiedListLoad.current=loadIdentity;
-        if(!showingAggregates)setRefreshNotice({unreadTotal:nextUnreadTotal,time:new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
+        if(!showingAggregates)setRefreshNotice({unreadTotal:nextUnreadTotal,time:new Intl.DateTimeFormat(locale(),{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
       }
     }).catch((error)=>{
       if(controller.signal.aborted||requestGeneration!==listRequestGeneration.current||(error as Error).name==='AbortError')return;
-      if(!xSearchVisible||!xResultPageReady){setPosts([]);setAggregates([]);setMembersByKey({});setPostTotal(0);setNextCursor(null);}
+      if((!authorFilter||!authorListReady)&&(!xSearchVisible||!xResultPageReady)){setPosts([]);setAggregates([]);setMembersByKey({});setPostTotal(0);setNextCursor(null);}
       if(xSearchVisible&&xRun)setLoadedListIdentity(currentListIdentity);
-      setPostsError((error as Error).name==='TimeoutError'?'加载超时，请稍后重试。':showingAggregates?'聚合列表加载失败，请稍后重试。':'帖子加载失败，请稍后重试。');
+      setPostsError((error as Error).name==='TimeoutError'?t('加载超时，请稍后重试。'):showingAggregates?t('聚合列表加载失败，请稍后重试。'):t('帖子加载失败，请稍后重试。'));
     }).finally(()=>{if(!controller.signal.aborted&&requestGeneration===listRequestGeneration.current){setLoadingPosts(false);if(pullRefreshingRef.current){const elapsed=filterRefreshStartedAt.current===null?400:performance.now()-filterRefreshStartedAt.current;const finish=()=>finishPullRefresh(refreshGeneration);if(elapsed<400)filterRefreshTimer.current=window.setTimeout(finish,400-elapsed);else finish();}}});
     return()=>controller.abort();
   },[listPath,listQuery,refreshVersion,showingAggregates,compact.blocked,xSearchVisible,xRun,startPullRefresh,finishPullRefresh]);
@@ -2723,7 +2783,7 @@ export default function Home() {
         if(!Number.isInteger(data.total)||!Number.isInteger(data.unreadTotal))throw new Error();
         setPostTotal(data.total);setUnreadTotal(data.unreadTotal);setCategoryStats(parseCategoryStats(data.categoryStats));setTimelineSummaryStatus('ready');
         if(data.updatesAvailable)setTimelineUpdatesIdentity(currentListIdentity);
-        if(unreadNoticeEnabled&&compact.mode==='normal')setRefreshNotice({unreadTotal:data.unreadTotal,time:new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
+        if(unreadNoticeEnabled&&compact.mode==='normal')setRefreshNotice({unreadTotal:data.unreadTotal,time:new Intl.DateTimeFormat(locale(),{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
       }).catch(()=>{if(current()){setTimelineSummaryStatus('stale');if(++attempts<2)retryTimer=window.setTimeout(run,1500);}});
     };
     run();
@@ -2769,7 +2829,7 @@ export default function Home() {
       if(showingAggregates&&data.updatesAvailable)setTimelineUpdatesIdentity(identity);
       if(!compact.inTopic&&Array.isArray(data.categoryStats))setCategoryStats(parseCategoryStats(data.categoryStats));
       pendingListStatsRefresh.current=false;if(showingAggregates)setTimelineSummaryStatus('ready');
-    }).catch(()=>{if(current())setReaderActionError('列表统计刷新失败，请下拉刷新重试。');});
+    }).catch(()=>{if(current())setReaderActionError(t('列表统计刷新失败，请下拉刷新重试。'));});
     return()=>controller.abort();
   },[listStatsRefreshVersion,pendingActions,authorFilter,currentListIdentity,listPath,listQuery,view,compact.blocked,selected?.xPostId,detailPage,timelineSummaryRequest]);
 
@@ -2778,7 +2838,7 @@ export default function Home() {
     try{
       const data=await readerJson<{posts?:Array<Record<string,unknown>>;entries?:Array<Record<string,unknown>>;total?:number;unreadTotal?:number;nextCursor?:string|null;tailCursor?:string|null;updatesAvailable?:boolean}>(`${listPath}?${listQuery}&cursor=${encodeURIComponent(nextCursor)}`);
       if(requestGeneration!==listRequestGeneration.current||compactListIdentity.current!==identity||readContext.current.identity!==requestIdentity)return;
-      if(data.nextCursor===nextCursor)throw new Error('分页未前进，请重试');
+      if(data.nextCursor===nextCursor)throw new Error(t('分页未前进，请重试'));
       if(showingAggregates){
         if(!Array.isArray(data.entries))throw new Error();
         if(data.updatesAvailable)setTimelineUpdatesIdentity(requestIdentity);
@@ -2802,8 +2862,8 @@ export default function Home() {
     }catch(error){
       if(requestGeneration!==listRequestGeneration.current||compactListIdentity.current!==identity||readContext.current.identity!==requestIdentity)return;
       const issue=error as Error&{status?:number;code?:string};
-      if(['INVALID_CURSOR','TIMELINE_REFRESH_REQUIRED','READER_VERSION_EXPIRED'].includes(issue.code??'')){setPostsRefreshRequired(true);setPostsError(issue.message||'分页已失效，请刷新列表');}
-      else setPostsError(issue.name==='TimeoutError'?'加载超时，请稍后重试。':showingAggregates?'更早的聚合组加载失败，请点击重试。':'更早的帖子加载失败，请点击重试。');
+      if(['INVALID_CURSOR','TIMELINE_REFRESH_REQUIRED','READER_VERSION_EXPIRED'].includes(issue.code??'')){setPostsRefreshRequired(true);setPostsError(issue.message||t('分页已失效，请刷新列表'));}
+      else setPostsError(issue.name==='TimeoutError'?t('加载超时，请稍后重试。'):showingAggregates?t('更早的聚合组加载失败，请点击重试。'):t('更早的帖子加载失败，请点击重试。'));
     }finally{if(requestGeneration===listRequestGeneration.current&&compactListIdentity.current===identity&&readContext.current.identity===requestIdentity)setLoadingPosts(false);}
   },[nextCursor,loadingPosts,listPath,listQuery,currentListIdentity,showingAggregates,compact.blocked,postsRefreshRequired,entryOrder]);
 
@@ -2851,7 +2911,7 @@ export default function Home() {
       const issue=error as Error&{code?:string};
       const refreshRequired=['INVALID_CURSOR','TIMELINE_REFRESH_REQUIRED','READER_VERSION_EXPIRED'].includes(issue.code??'');
       if(topicScope&&aggregatesRef.current.find(group=>group.xPostId===xPostId)?.matchedUnreadCount===0)return;
-      if(requestGeneration===listRequestGeneration.current&&readContext.current.identity===requestIdentity)setMembersByKey((items)=>({...items,[xPostId]:{posts:items[xPostId]?.posts??[],nextCursor:items[xPostId]?.nextCursor??null,loading:false,refreshRequired,error:refreshRequired?'跟帖分页已失效，请刷新列表':'跟帖加载失败，尚未加载完'}}));
+      if(requestGeneration===listRequestGeneration.current&&readContext.current.identity===requestIdentity)setMembersByKey((items)=>({...items,[xPostId]:{posts:items[xPostId]?.posts??[],nextCursor:items[xPostId]?.nextCursor??null,loading:false,refreshRequired,error:refreshRequired?t('跟帖分页已失效，请刷新列表'):t('跟帖加载失败，尚未加载完')}}));
     }
   },[contentQuery,aggregateQuery,currentListIdentity,onlyUnread,qualityRange,category,searchQuery]);
 
@@ -2912,12 +2972,12 @@ export default function Home() {
         await (await requestReaderAction(`${groupPath}/read-scope`,{filters,...(topicScope?{viewToken:topicScope.viewToken}:{})},actionRetryCountRef.current,{method:'POST'})).json() as {ids:number[];unreadIds:number[]});
       releaseScope=trackReadPending(scope.ids.map(id=>`read:${id}`).filter(key=>!loadedKeys.has(key)));
       if(!topicScope)write=readWrites.current.begin(scope.ids.map(String),markingRead);
-      if(!write){setReaderActionError('有帖子正在标为未读，请稍后重试');return false;}
+      if(!write){setReaderActionError(t('有帖子正在标为未读，请稍后重试'));return false;}
       if(write.wait)await write.wait;
       const requestRevision=readerMutationRevision.current;
       const response=await requestReaderAction(`${groupPath}/read`,{isRead:markingRead,filters,ids:scope.ids,...(topicScope?{viewToken:topicScope.viewToken}:{})},actionRetryCountRef.current);
       const result=await response.json() as ConfirmedAggregateRead&{ids:number[]};
-      if(!Array.isArray(result.ids)||!Array.isArray(result.groups)||!Array.isArray(result.memberships))throw new Error('聚合确认结果无效');
+      if(!Array.isArray(result.ids)||!Array.isArray(result.groups)||!Array.isArray(result.memberships))throw new Error(t('聚合确认结果无效'));
       // Only existing IDs confirmed by the server may change locally. In
       // particular, deleted IDs are never presented as successfully marked.
       const intended=new Set(scope.ids);
@@ -2959,7 +3019,7 @@ export default function Home() {
         setUnreadTotal(value=>Math.max(0,value+actualDelta-loadedDelta));
       }
       return true;
-    } catch {setReaderActionError('聚合已读状态保存失败，请重试');return false;} finally {releaseScope();release();write?.finish();if(!markingRead)visibleReader.current?.refresh();}
+    } catch {setReaderActionError(t('聚合已读状态保存失败，请重试'));return false;} finally {releaseScope();release();write?.finish();if(!markingRead)visibleReader.current?.refresh();}
   },[contentFilters,onlyUnread,category,qualityRange,searchQuery]);
 
   const requestGroupSwipe = useCallback(async (group: AggregatePost, isRead: boolean, visibleContextIds: number[] = []): Promise<boolean> => {
@@ -2977,11 +3037,11 @@ export default function Home() {
       const matchedCount=scope.ids.filter(id=>id!==scope.rootId).length;
       const scopedIds=new Set(scope.ids);
       const contextIds=topicScope?[]:visibleContextIds.filter(id=>!scopedIds.has(id));
-      if(scope.ids.length+contextIds.length>5000){setReaderActionError('跟帖范围超过 5000 条，请缩小筛选范围后重试');return false;}
+      if(scope.ids.length+contextIds.length>5000){setReaderActionError(t('跟帖范围超过 5000 条，请缩小筛选范围后重试'));return false;}
       const prepared={scope:{...scope,ids:[...scope.ids,...contextIds],unreadIds:[...scope.unreadIds,...contextIds]},filters,topicScope,context:{...readContext.current}};
       if(scope.changed||loadedCount<matchedCount){setAggregateReadConfirmation({group:{...group,matchedCount},loadedCount,visibleContextCount:contextIds.length,isRead,prepared});return false;}
       return applyGroupSwipe(group,true,prepared);
-    }catch{setReaderActionError('无法确认整组已读范围，请重试');return false;}finally{release();}
+    }catch{setReaderActionError(t('无法确认整组已读范围，请重试'));return false;}finally{release();}
   },[applyGroupSwipe,contentFilters,onlyUnread,category,qualityRange,searchQuery]);
 
   const applyPostSwipe = useCallback((post: Post, action: PostSwipeAction) => {
@@ -3011,7 +3071,7 @@ export default function Home() {
         contentTruncated:post.contentTruncated,
         originalLength:post.contentTruncated?Math.max(group.originalLength,[...post.text].length):[...post.text].length,
         sourceLanguage:post.sourceLanguage||group.sourceLanguage,
-        translation:post.translation,
+        translation:post.translation,translationTarget:post.translationTarget,
         translationCursor:post.translationCursor,
         translationStatus:post.translationStatus,
         translationManual:post.translationManual,
@@ -3035,14 +3095,14 @@ export default function Home() {
       const data=await load(xPostId,(progress)=>{
         setAggregateFetches((current)=>({...current,[xPostId]:progress}));
       });
-      const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error('原推数据无效');
+      const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error(t('原推数据无效'));
       syncAggregateHeader(post);
       setGroupDetail((current)=>current?.key===xPostId?{...current,root:post}:current);
       setPosts((items)=>items.map((item)=>item.id===post.id?post:item));
       if(navigationGeneration===detailNavigationGeneration.current&&postIdFromLocation()===xPostId)setSelected((current)=>current?.xPostId===post.xPostId?post:current);
       setAggregateFetches((current)=>{const next={...current};delete next[xPostId];return next;});
     }catch(error){
-      const state:AggregateFetchState=error instanceof ReferencePostPollingPaused?{...error.progress,paused:true}:{status:'failed',error:error instanceof Error?error.message:'原推抓取失败'};
+      const state:AggregateFetchState=error instanceof ReferencePostPollingPaused?{...error.progress,paused:true}:{status:'failed',error:error instanceof Error?error.message:t('原推抓取失败')};
       setAggregateFetches((current)=>({...current,[xPostId]:state}));
     }
   }
@@ -3077,14 +3137,14 @@ export default function Home() {
         if(isCurrent())setReferenceDetailFetch({xPostId,...progress});
       });
       if(!isCurrent())return;
-      const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error('原推数据无效');
+      const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error(t('原推数据无效'));
       setSelected(post);setPosts((items)=>items.map((item)=>item.id===post.id?post:item));syncAggregateHeader(post);
       setReferenceDetailFetch(null);
       const detail=groupDetailRef.current;
       if(post.unread&&(!detail||detail.focusXId!==xPostId||detail.key!==xPostId||detail.rootReadable))void confirmRead([post.id],true,true);
     }catch(error){
       if(isCurrent())setReferenceDetailFetch(error instanceof ReferencePostPollingPaused
-        ?{xPostId,...error.progress,paused:true}:{xPostId,status:'failed',error:error instanceof Error?error.message:'原推补抓失败'});
+        ?{xPostId,...error.progress,paused:true}:{xPostId,status:'failed',error:error instanceof Error?error.message:t('原推补抓失败')});
     }
   }
 
@@ -3125,13 +3185,13 @@ export default function Home() {
       const iid=await chooseCollector('fetch_post')
       if(!iid||!stillOpen()){setDetailRefetch(null);return}
       let response=await fetch(`/api/posts/x/${encodeURIComponent(xPostId)}/resolve?force=1&collectorInstanceId=${iid}`,{method:'POST'});
-      if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||'无法提交重抓任务');
+      if(!response.ok)throw new Error((await response.json().catch(()=>null))?.error||t('无法提交重抓任务'));
       for(let attempt=0;attempt<60;attempt+=1){
         const result=await response.json() as {status?:string;error?:string;post?:Record<string,unknown>;threadPosts?:Array<Record<string,unknown>>};
         if(!stillOpen())return;
-        if(result.status==='failed')throw new Error(result.error||'重抓失败');
+        if(result.status==='failed')throw new Error(result.error||t('重抓失败'));
         if(result.status==='ready'&&result.post){
-          const refreshed=parseReaderPostBundle(result,readerRevision);if(!refreshed)throw new Error('重抓结果无效');
+          const refreshed=parseReaderPostBundle(result,readerRevision);if(!refreshed)throw new Error(t('重抓结果无效'));
           const next=refreshed;
           if(next.xPostId!==xPostId){
             if(detailPage)window.history.replaceState(window.history.state,'',`/posts/${next.xPostId}`);
@@ -3146,14 +3206,15 @@ export default function Home() {
           setMembersByKey((current)=>Object.fromEntries(Object.entries(current).map(([key,state])=>[key,{...state,posts:state.posts.filter((item)=>item.xPostId!==xPostId||next.xPostId===xPostId).map((item)=>item.id===next.id?next:item)}])));
           syncAggregateHeader(next);
           setDetailRefetch({xPostId:next.xPostId,status:'success'});
+          offerRetranslation(next);
           return;
         }
         await new Promise((resolve)=>window.setTimeout(resolve,1500));
         response=await fetch(`/api/posts/x/${encodeURIComponent(xPostId)}/resolve`);
-        if(!response.ok)throw new Error('查询重抓结果失败');
+        if(!response.ok)throw new Error(t('查询重抓结果失败'));
       }
-      throw new Error('重抓超时，请稍后重试');
-    }catch(error){if(stillOpen())setDetailRefetch({xPostId,status:'failed',error:error instanceof Error?error.message:'重抓失败'});}
+      throw new Error(t('重抓超时，请稍后重试'));
+    }catch(error){if(stillOpen())setDetailRefetch({xPostId,status:'failed',error:error instanceof Error?error.message:t('重抓失败')});}
   }
 
   async function routeInlineTarget(target: import('@/lib/article-navigation').ArticleTarget) {
@@ -3166,14 +3227,14 @@ export default function Home() {
       const links=collectPostLinks([...posts,...aggregates,...Object.values(membersByKey).flatMap(state=>state.posts),...(selected?[selected]:[])]);
       const result=await resolvePostLink(target,links,async url=>{
         const response=await fetch(`/api/links/resolve?url=${encodeURIComponent(url)}`,{cache:'no-store'});
-        if(!response.ok)throw new Error('无法安全解析短链接，请重试。');
+        if(!response.ok)throw new Error(t('无法安全解析短链接，请重试。'));
         const data=await response.json();return data.url;
       });
       if(generation!==linkRouteGeneration.current||window.location.href!==location||window.history.state!==historyState)return;
       if(result.kind==='article')articleNavigation.current?.open(result.target);
-      else if(result.kind==='post')void navigateToReference({xPostId:result.xPostId,sourceUrl:result.target.url,author:'原推作者',handle:'',text:'',contentTruncated:false,mediaUrls:[],links:[]});
+      else if(result.kind==='post')void navigateToReference({xPostId:result.xPostId,sourceUrl:result.target.url,author:t('原推作者'),handle:'',text:'',contentTruncated:false,mediaUrls:[],links:[]});
       else if(result.kind==='external')openSourceBrowser(result.target.url);
-    } catch(error) { if(generation===linkRouteGeneration.current&&window.location.href===location&&window.history.state===historyState)setLinkRoutingError(error instanceof Error?error.message:'无法打开此链接，请重试。'); }
+    } catch(error) { if(generation===linkRouteGeneration.current&&window.location.href===location&&window.history.state===historyState)setLinkRoutingError(error instanceof Error?error.message:t('无法打开此链接，请重试。')); }
   }
 
   async function openReference(quote:QuotePost|'repost',parent:Post) {
@@ -3190,20 +3251,20 @@ export default function Home() {
       const data=await referencePostLoader.current.resolve(parent.xPostId,undefined,isRepost?'repost':undefined);
       if(!isCurrent())return;
       const refreshed=parseReaderPostBundle(data,readerRevision);
-      if(!refreshed)throw new Error('原推数据无效');
+      if(!refreshed)throw new Error(t('原推数据无效'));
       // Resolving a pure repost can return the original directly.
       if(isRepost&&refreshed.xPostId!==parent.xPostId){
         void navigateToReference({...refreshed,mediaUrls:[]},refreshed);
         return;
       }
       const target=isRepost?refreshed.repost:refreshed.quote;
-      if(!target?.xPostId||target.xPostId===parent.xPostId)throw new Error('暂未获取原推 ID');
+      if(!target?.xPostId||target.xPostId===parent.xPostId)throw new Error(t('暂未获取原推 ID'));
       setPosts(items=>items.map(item=>item.id===refreshed.id?refreshed:item));
       setSelected(refreshed);
       void navigateToReference(target);
     }catch(error){
       if(!isCurrent())return;
-      const message=error instanceof Error?error.message:'原推补抓失败';
+      const message=error instanceof Error?error.message:t('原推补抓失败');
       setReferenceResolution(message==='已取消补抓'?null:{parentXPostId:parent.xPostId,status:'failed',error:message});
     }
   }
@@ -3220,20 +3281,20 @@ export default function Home() {
   }
 
   function openAuthor(post: Post) {
-    const handle=post.podcast ? podcastPrefix+post.podcast.pid : post.youtubeChannelId ? youtubePostPrefix+post.youtubeChannelId : post.handle.trim();
+    const handle=post.podcast ? podcastPrefix+post.podcast.pid : post.youtubeChannelId ? youtubePostPrefix+post.youtubeChannelId : post.handle.trim() || (post.xAuthorId?'@'+post.xAuthorId:'');
     if(!post.podcast&&!post.youtubeChannelId&&!/^@?[A-Za-z0-9_]{1,32}$/.test(handle))return;
-    openAuthorTimeline(handle, Boolean(post.podcast || post.youtubeChannelId));
+    openAuthorTimeline(handle, Boolean(post.podcast || post.youtubeChannelId), 'post', post.xAuthorId);
   }
 
-  function openSourceAuthor(handle: string) {
+  function openSourceAuthor(handle: string,userId?:string) {
     settingsNavigation.remember();
     compact.reset();
     closeKeywordSearch();
-    openAuthorTimeline(handle, true, 'settings');
+    openAuthorTimeline(handle, true, 'settings',userId);
   }
 
-  function openAuthorTimeline(handle: string, exact: boolean, source: 'post' | 'settings' | 'video' = 'post') {
-    const sameAuthor = exact ? authorFilterRef.current===handle : authorFilterRef.current?.toLowerCase()===handle.toLowerCase();
+  function openAuthorTimeline(handle: string, exact: boolean, source: 'post' | 'settings' | 'video' = 'post',userId?:string) {
+    const sameAuthor = authorIdRef.current===userId && (exact ? authorFilterRef.current===handle : authorFilterRef.current?.toLowerCase()===handle.toLowerCase());
     if(source === 'post' && sameAuthor){
       if(selected)closePost();
       return;
@@ -3254,6 +3315,8 @@ export default function Home() {
     skipNextTimelineFetch.current=false;pendingScrollRestore.current=null;pendingListPosition.current=null;
     if (source !== 'settings') window.history.replaceState({...window.history.state,silkReaderScrollY:window.scrollY},'',window.location.href);
     const url=new URL(window.location.href);url.pathname='/';url.searchParams.delete('post');url.searchParams.set('author',handle);
+    if(userId)url.searchParams.set('userId',userId);else url.searchParams.delete('userId');
+    rememberAuthorId(userId);
     window.history.pushState({silkReaderAuthor:true},'',`${url.pathname}${url.search}`);
     detailNavigationGeneration.current+=1;setReferenceDetailFetch(null);
     authorFilterRef.current=handle;detailHistoryPushed.current=false;setRawOpen(false);setSelected(null);setDetailPage(false);setAuthorFilter(handle);setView('timeline');
@@ -3261,18 +3324,18 @@ export default function Home() {
 
   function closeAuthor() {
     if(window.history.state?.silkReaderAuthor)window.history.back();
-    else{invalidateListRequests();authorFilterRef.current=null;window.history.replaceState({},'', '/');setAuthorFilter(null);setSelected(null);setView('timeline');}
+    else{invalidateListRequests();authorFilterRef.current=null;window.history.replaceState({},'', '/');rememberAuthorId();setAuthorFilter(null);setSelected(null);setView('timeline');}
   }
 
   function changeAuthorCategory(category: string) {
     if (!authorChannel?.manageable || authorCategorySave.current) return;
-    const { key, id } = authorChannel;
+    const { key, id, collectorInstanceId } = authorChannel;
     setReaderActionError('');
     setAuthorCategorySaving(true);
 
     async function save() {
       try {
-        const response = await fetch(`${channelEndpoint}/${id}`, {
+        const response = await fetch(`${channelEndpoint}/${id}` + (collectorInstanceId?'?collectorInstanceId='+collectorInstanceId:''), {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ category }),
@@ -3285,7 +3348,7 @@ export default function Home() {
         if (!podcastAuthorId && authorFilterRef.current === key)
           setRefreshVersion(value => value + 1);
       } catch {
-        if (authorFilterRef.current === key) setReaderActionError('默认分类保存失败，请重试');
+        if (authorFilterRef.current === key) setReaderActionError(t('默认分类保存失败，请重试'));
       } finally {
         authorCategorySave.current = null;
         setAuthorCategorySaving(false);
@@ -3301,14 +3364,17 @@ export default function Home() {
       if (!authorChannel?.manageable) return;
       setAuthorBlockSaving(true);
       try {
-        const response = await fetch(`${channelEndpoint}/${authorChannel.id}`, {
+        const response = await fetch(`${channelEndpoint}/${authorChannel.id}` + (authorChannel.collectorInstanceId?'?collectorInstanceId='+authorChannel.collectorInstanceId:''), {
           method: 'PATCH', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ enabled: authorBlocked }),
         });
         if (!response.ok) throw new Error();
-        if (authorFilterRef.current === handle) setAuthorBlocked(!authorBlocked);
+        if (authorFilterRef.current === handle) {
+          setAuthorBlocked(!authorBlocked);
+          setSubscriptionRevision(n=>n+1);
+        }
       } catch {
-        if (authorFilterRef.current === handle) setReaderActionError('频道采集状态保存失败，请重试');
+        if (authorFilterRef.current === handle) setReaderActionError(t('频道采集状态保存失败，请重试'));
       } finally {
         if (authorFilterRef.current === handle) setAuthorBlockSaving(false);
       }
@@ -3318,12 +3384,16 @@ export default function Home() {
     setAuthorBlockSaving(true);
     try{
       const response=authorBlocked
-        ?await fetch(`/api/blocked-authors?handle=${encodeURIComponent(handle)}`,{method:'DELETE'})
-        :await fetch('/api/blocked-authors',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({authorHandle:handle,authorName})});
+        ?await fetch(`/api/blocked-authors?handle=${encodeURIComponent(handle)}` + (authorId?'&userId='+authorId:''),{method:'DELETE'})
+        :await fetch('/api/blocked-authors',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({authorHandle:handle,authorName,userId:authorId})});
       if(!response.ok)throw new Error();
-      if(authorFilterRef.current?.toLowerCase()===handle.toLowerCase())setAuthorBlocked((blocked)=>!blocked);
-    }catch{}
-    finally{if(authorFilterRef.current?.toLowerCase()===handle.toLowerCase())setAuthorBlockSaving(false);}
+      if(authorIdRef.current===authorId&&authorFilterRef.current?.toLowerCase()===handle.toLowerCase())setAuthorBlocked((blocked)=>!blocked);
+    }catch{
+      if(authorIdRef.current===authorId&&authorFilterRef.current?.toLowerCase()===handle.toLowerCase())
+        setReaderActionError(t('作者屏蔽状态保存失败，请重试'));
+    }finally{
+      if(authorIdRef.current===authorId&&authorFilterRef.current?.toLowerCase()===handle.toLowerCase())setAuthorBlockSaving(false);
+    }
   }
 
   async function refreshAuthor() {
@@ -3339,33 +3409,33 @@ export default function Home() {
       try {
         const response = await fetch(`${channelEndpoint}/channel/${encodeURIComponent(authorChannelId)}/refresh`, { method: 'POST' });
         const result = await response.json() as AuthorFetchState;
-        if (!response.ok) throw new Error(result.error || '频道补抓请求失败');
+        if (!response.ok) throw new Error(result.error || t('频道补抓请求失败'));
         finish(result);
       } catch (error) {
-        finish({ status: 'failed', error: error instanceof Error ? error.message : '频道补抓失败' });
+        finish({ status: 'failed', error: error instanceof Error ? error.message : t('频道补抓失败') });
       }
       return;
     }
     const endpoint = `/api/authors/${encodeURIComponent(handle.replace(/^@/, ''))}/refresh`;
-    const sameAuthor = () => authorFilterRef.current?.toLowerCase() === handle.toLowerCase();
+    const sameAuthor = () => authorIdRef.current===authorId && authorFilterRef.current?.toLowerCase() === handle.toLowerCase();
     let captured = false;
     setAuthorFetch({ status: 'queued' });
     try {
       const iid=await chooseCollector('fetch_author')
       if(!sameAuthor())return
       if(!iid){setAuthorFetch({status:'idle'});return}
-      let response = await fetch(endpoint+'?collectorInstanceId='+iid, { method: 'POST' });
+      let response = await fetch(endpoint+'?collectorInstanceId='+iid, { method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({userId:authorId}) });
       // Limit capture polling, then keep following the already stored posts while AI is queued.
       for (let attempt = 0; captured || attempt < 90; attempt += 1) {
         if (!sameAuthor()) return;
         if (!response.ok) {
-          if (!captured) throw new Error('作者抓取请求失败');
+          if (!captured) throw new Error((await response.json().catch(()=>null))?.error||t('作者抓取请求失败'));
         } else {
           const result = await response.json() as AuthorFetchState;
           if (!sameAuthor()) return;
           setAuthorFetch(result);
           if (result.status === 'success') { setRefreshVersion(value => value + 1); return; }
-          if (result.status === 'failed') throw new Error(result.error || '作者抓取失败');
+          if (result.status === 'failed') throw new Error(result.error || t('作者抓取失败'));
           if (result.status === 'classifying' && !captured) {
             captured = true;
             setRefreshVersion(value => value + 1);
@@ -3373,11 +3443,11 @@ export default function Home() {
         }
         await new Promise(resolve => window.setTimeout(resolve, captured ? 2500 : 1000));
         if (!sameAuthor()) return;
-        response = await fetch(endpoint);
+        response = await fetch(endpoint+(authorId?'?userId='+authorId:''));
       }
-      throw new Error('作者抓取超时，请稍后重试');
+      throw new Error(t('作者抓取超时，请稍后重试'));
     } catch (error) {
-      if (sameAuthor() && !captured) setAuthorFetch({ status: 'failed', error: error instanceof Error ? error.message : '作者抓取失败' });
+      if (sameAuthor() && !captured) setAuthorFetch({ status: 'failed', error: error instanceof Error ? error.message : t('作者抓取失败') });
     }
   }
 
@@ -3427,10 +3497,10 @@ export default function Home() {
     const query=new URLSearchParams(state.query);if(state.nextCursor&&!restart)query.set('cursor',state.nextCursor);
     try{
       const data=await readerJson<{posts:Array<Record<string,unknown>>;nextCursor?:string|null;updatesAvailable?:boolean}>(`${state.membersPath??`/api/timeline-entries/${encodeURIComponent(state.key)}/members`}?${query}`);
-      if(!Array.isArray(data.posts)||!restart&&state.nextCursor&&data.nextCursor===state.nextCursor)throw new Error('跟帖分页未前进，请重试');
+      if(!Array.isArray(data.posts)||!restart&&state.nextCursor&&data.nextCursor===state.nextCursor)throw new Error(t('跟帖分页未前进，请重试'));
       const incoming=data.posts.map(post=>mergeConfirmedPost(parsePost(post),revision));
       setGroupDetail(current=>{if(current?.token!==token)return current;const ids=new Set(current.posts.map(post=>post.id));return {...current,posts:[...current.posts,...incoming.filter(post=>!ids.has(post.id))],nextCursor:data.nextCursor??null,loaded:true,loading:false,error:'',refreshRequired:false,updatesAvailable:current.updatesAvailable||data.updatesAvailable};});
-    }catch(error){const issue=error as Error&{code?:string};setGroupDetail(current=>current?.token===token?{...current,loading:false,refreshRequired:['INVALID_CURSOR','TIMELINE_REFRESH_REQUIRED','READER_VERSION_EXPIRED'].includes(issue.code??''),error:issue.message||'跟帖加载失败'}:current);}
+    }catch(error){const issue=error as Error&{code?:string};setGroupDetail(current=>current?.token===token?{...current,loading:false,refreshRequired:['INVALID_CURSOR','TIMELINE_REFRESH_REQUIRED','READER_VERSION_EXPIRED'].includes(issue.code??''),error:issue.message||t('跟帖加载失败')}:current);}
   }
 
   useEffect(()=>{if(groupDetail&&!groupDetail.loaded&&!groupDetail.loading&&!groupDetail.error)void loadGroupDetailMembers();},[groupDetail?.token,groupDetail?.loaded]);
@@ -3506,8 +3576,8 @@ export default function Home() {
     } catch(error) {
       if(error instanceof ReaderRequestError&&error.status===400){
         void loadReaderPreferences();
-        setReaderActionError('分类已变更，请重新选择');
-      }else setReaderActionError('帖子分类保存失败，请重试');
+        setReaderActionError(t('分类已变更，请重新选择'));
+      }else setReaderActionError(t('帖子分类保存失败，请重试'));
     } finally { release(); }
   }
 
@@ -3529,7 +3599,7 @@ export default function Home() {
     const state=await response.json();
     applyConfirmedFavorite(id,nextFavorite,state.favoriteKind??kind??'regular',state.favoritedAt,context);
     return true;
-    } catch {setReaderActionError('收藏状态保存失败，请重试');return false;} finally {release();}
+    } catch {setReaderActionError(t('收藏状态保存失败，请重试'));return false;} finally {release();}
   }
 
   function applyConfirmedFavorite(id:string, favorite:boolean, favoriteKind:FavoriteKind, favoritedAt:string|null, context:ReaderReadContext) {
@@ -3574,21 +3644,38 @@ export default function Home() {
     });
     setSelected((current) => current ? mergePostTranslation(current, next) : current);
     setGroupDetail(state=>state?{...state,root:mergePostTranslation(state.root,next),posts:state.posts.map(item=>mergePostTranslation(item,next))}:state);
-    setAggregates((groups)=>groups.map((group)=>String(group.localPostId||'')===next.id?{...group,translation:next.translation,translationCursor:next.translationCursor,translationStatus:next.translationStatus,translationManual:next.translationManual,translationError:next.translationError,translationSkipReason:next.translationSkipReason}:group));
+    setAggregates((groups)=>groups.map((group)=>String(group.localPostId||'')===next.id?{...group,translation:next.translation,translationTarget:next.translationTarget,translationCursor:next.translationCursor,translationStatus:next.translationStatus,translationManual:next.translationManual,translationError:next.translationError,translationSkipReason:next.translationSkipReason}:group));
   }
 
-  const runContinuation=usePostContinuation(updateTranslatedPost);
+  const runContinuation = usePostContinuation(updateTranslatedPost, setReaderActionError);
+  function offerRetranslation(post: Post) {
+    const target = translationLanguage();
+    const stale = staleTranslationTargets(post, target);
+    if (!stale.length) return false;
+    if (window.confirm(t('当前显示的译文与目标语言不同。要重新翻译为{language}吗？', { language: languageLabel(target) }))) {
+      setShowTranslations(true);
+      setTranslationRequestError('');
+      for (const item of stale) void runContinuation(item, true, target);
+    }
+    return true;
+  }
+  function continueBatch(post: Post, start: boolean) {
+    // Continuing in another language would splice two languages into one field.
+    if (start && offerRetranslation({ ...post, thread: undefined, replyParent: undefined, quote: undefined })) return;
+    void runContinuation(post, start);
+  }
   function continuationFor(post:Post) {
     return showTranslations && post.translation && post.translationCursor && post.id
-      ? <ContinueTranslation post={post} run={runContinuation}/> : null;
+      ? <ContinueTranslation post={post} run={continueBatch}/> : null;
   }
 
-  function renderTranslationButton(post: Post, view: 'list' | 'member' | 'header' | 'detail' | 'video', hideQuote = false) {
+  function renderTranslationButton(post: Post, view: 'list' | 'member' | 'header' | 'detail' | 'video', hideQuote = false, hideReply = false) {
     // Match what this view actually renders. Only detail includes the thread.
     const hideReference = hideQuote || view === 'video' || view === 'header';
     const hideThread = view !== 'detail';
-    const target = (hideReference && post.quote) || (hideThread && post.thread)
-      ? {...post, quote: hideReference ? undefined : post.quote, thread: hideThread ? undefined : post.thread}
+    const hideParent = hideReply || view === 'video' || view === 'header';
+    const target = (hideReference && post.quote) || (hideThread && post.thread) || (hideParent && post.replyParent)
+      ? {...post, quote: hideReference ? undefined : post.quote, thread: hideThread ? undefined : post.thread, replyParent: hideParent ? undefined : post.replyParent}
       : post;
     const missing = postsMissingTranslation(target);
     const toggle = canToggleTranslations(target, missing);
@@ -3597,8 +3684,8 @@ export default function Home() {
     const busy = toggle ? translationBusy(target) : missing.every(translationBusy);
     const active = toggle && showTranslations;
     const label = view === 'header'
-      ? (toggle ? (active ? '收起原帖翻译' : '显示原帖翻译') : '生成原帖中文翻译')
-      : (toggle ? (active ? '收起全部翻译' : '显示全部翻译') : '生成中文翻译');
+      ? (toggle ? (active ? t('收起原帖翻译') : t('显示原帖翻译')) : t('生成原帖{language}翻译', { language: languageLabel(translationLanguage()) }))
+      : (toggle ? (active ? t('收起全部翻译') : t('显示全部翻译')) : t('生成{language}翻译', { language: languageLabel(translationLanguage()) }));
     const spacing = view === 'member' || view === 'header' ? 'p-2' : 'p-[0.35rem]';
     const surface = view === 'detail' ? 'hover:bg-muted' : 'relative z-10 hover:bg-background';
     const style = view === 'video' ? '' : `inline-flex shrink-0 items-center rounded-full transition ${spacing} ${surface}`;
@@ -3613,23 +3700,30 @@ export default function Home() {
 
   async function requestTranslation(post: Post) {
     const pending = postsMissingTranslation(post);
-    if(canToggleTranslations(post,pending)){setShowTranslations((current)=>!current);return;}
+    if (canToggleTranslations(post, pending)) {
+      if (!showTranslations) offerRetranslation(post);
+      setShowTranslations(!showTranslations);
+      return;
+    }
+    if (!showTranslations) offerRetranslation(post);
     const missing = pending.filter(target=>!translationBusy(target));
     if(missing.length===0)return;
     setShowTranslations(true);
     setTranslationRequestError('');
-    const requestedIds = new Set(missing.map(target => target.id));
-    const mark = (status: string, error?: string) => {
-      const update = (item: Post) => requestedIds.has(item.id)
-        ? { ...item, translationStatus: status, translationManual: status === 'queued', translationError: error }
-        : item;
-      updateTranslatedPost({ ...update(post), thread: post.thread?.map(update) });
+    const targetLanguage = translationLanguage();
+    // A nested replacement may finish before this request. Never write an
+    // unrelated cached parent or thread back from the older render.
+    const publishMissing = (update: (item: Post) => Post) => {
+      for (const item of missing) updateTranslatedPost({ ...update(item), thread: undefined, replyParent: undefined });
     };
+    const mark = (status: string, error?: string) => publishMissing(item => ({
+      ...item, translationStatus: status, translationManual: status === 'queued', translationError: error,
+    }));
     try{
       mark('queued');
       const outcome=await queueTranslationRequests(missing,async(target)=>{
-        const response=await fetch(`/api/posts/${encodeURIComponent(target.id)}/translate`,{method:'POST'});
-        const data=await response.json() as {status?:string;translation?:string;error?:string;reason?:string};
+        const response=await fetch(`/api/posts/${encodeURIComponent(target.id)}/translate?target=${targetLanguage}`,{method:'POST'});
+        const data=await response.json() as {status?:string;translation?:string;translationTarget?:Language;error?:string;reason?:string};
         return{ok:response.ok,...data};
       });
       const failedById=new Map(outcome.failed.map((item)=>[item.target.id,item.error]));
@@ -3640,10 +3734,10 @@ export default function Home() {
         const success = succeededById.get(item.id);
         if (!success) return item;
         const status = success.translation ? 'success' : success.status || 'queued';
-        return { ...item, translation: success.translation || item.translation, translationStatus: status,
+        return { ...item, translation: success.translation || item.translation, translationTarget: success.translationTarget || item.translationTarget, translationStatus: status,
           translationManual: status === 'queued' || status === 'translating', translationError: undefined, translationSkipReason: success.reason };
       };
-      const root=applyOutcome(post);updateTranslatedPost({...root,thread:(post.thread||[]).map(applyOutcome)});
+      publishMissing(applyOutcome);
       const failureSummary=summarizeTranslationFailures(outcome.failed);
       if(failureSummary)setTranslationRequestError(failureSummary);
       if(outcome.succeeded.length===0)return;
@@ -3654,8 +3748,8 @@ export default function Home() {
         updateTranslatedPost(current);
         if(postsPendingTranslation(current).length===0)return;
       }
-      const timeoutError='翻译等待超时，请稍后重试';setTranslationRequestError(timeoutError);mark('failed',timeoutError);
-    }catch(error){const message=error instanceof Error?error.message:'翻译请求失败';setTranslationRequestError(message);mark('failed',message);}
+      const timeoutError=t('翻译等待超时，请稍后重试');setTranslationRequestError(timeoutError);mark('failed',timeoutError);
+    }catch(error){const message=error instanceof Error?error.message:t('翻译请求失败');setTranslationRequestError(message);mark('failed',message);}
   }
 
   async function showRawData(post=selected) {
@@ -3663,9 +3757,9 @@ export default function Home() {
     setRawOpen(true); setRawLoading(true); setRawData(null);
     try {
       const response = await fetch(`/api/posts/${post.id}/raw`);
-      setRawData(response.ok ? await response.json() : { error: '原始数据读取失败' });
+      setRawData(response.ok ? await response.json() : { error: t('原始数据读取失败') });
     } catch {
-      setRawData({ error: '原始数据读取失败' });
+      setRawData({ error: t('原始数据读取失败') });
     } finally {
       setRawLoading(false);
     }
@@ -3677,15 +3771,15 @@ export default function Home() {
     const selectedAggregateFetching=!!selectedAggregateFetch&&selectedAggregateFetch.status!=='failed'&&!selectedAggregateFetch.paused;
     const youtube=isYouTubePost(selected.xPostId);
     const inlineNotes = !!selected.podcast?.notes?.length && !(selected.translation && showTranslations && translationReplacesOriginal);
-    const titleTranslation = selected.translation && showTranslations && !translationReplacesOriginal && <div data-detail-translation className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><InlinePostText text={selected.translation} />{selected.translationCursor&&<div>{continuationFor(selected)}</div>}</div>;
+    const titleTranslation = selected.translation && showTranslations && !translationReplacesOriginal && <div data-detail-translation className={`${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(selected.translationTarget || 'zh') })}</span><InlinePostText text={selected.translation} />{selected.translationCursor&&<div>{continuationFor(selected)}</div>}</div>;
     const selectedTranslationError=storedTranslationFailureSummary(selected);
     const selectedTranslationBusy = postsMissingTranslation(selected).every(translationBusy);
     const hideQuote = Boolean(parentKey && selected.quote?.xPostId === parentKey);
     return (
           <div className="px-6 pb-6 pt-4">
-            <h2 className="sr-only">帖子详情</h2>
+            <h2 className="sr-only">{t('帖子详情')}</h2>
             {(selected.replyParent?.xPostId===parentKey||!selected.replyParent&&referenceDetailFetch?.xPostId===selected.xPostId)?null:<ReplyParentCard continuationFor={continuationFor} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={selected} density={postDensity} onOpen={openReplyParent} onOpenImage={(parent,index)=>setImageViewer({post:parent,index})} onOpenArticle={routePostLinkCard}/>}
-            {isYouTubePost(selected.xPostId)&&!selected.youtubeChannelId?<div className="flex min-w-0 items-center gap-3"><Avatar post={selected} large /><span className="truncate font-semibold">{selected.author}</span></div>:<button type="button" className="flex min-w-0 items-center gap-3 rounded-xl text-left transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看 ${selected.author} 的全部帖子`} onClick={()=>openAuthor(selected)}><Avatar post={selected} large /><span className="min-w-0"><span className="block truncate font-semibold">{selected.author}</span><span className="block truncate text-sm text-muted-foreground">{selected.handle}</span></span></button>}
+            {isYouTubePost(selected.xPostId)&&!selected.youtubeChannelId?<div className="flex min-w-0 items-center gap-3"><Avatar post={selected} large /><span className="truncate font-semibold">{selected.author}</span></div>:<button type="button" className="flex min-w-0 items-center gap-3 rounded-xl text-left transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: selected.author})}`} onClick={()=>openAuthor(selected)}><Avatar post={selected} large /><span className="min-w-0"><span className="block truncate font-semibold">{selected.author}</span><span className="block truncate text-sm text-muted-foreground">{selected.handle}</span></span></button>}
             {inlineNotes ? <DensityText text={selected.podcast?.title || selected.text} density={postDensity} className={`${densityClasses.detailBody} text-post-foreground`} /> : selected.repost&&!isCommentedRepost(selected)?<RepostPostCard post={selected} translationReplacesOriginal={translationReplacesOriginal} showTranslations={showTranslations} density={postDensity} detail onOpenReference={openReference} onOpenArticle={routePostLinkCard}/>:<DensityText text={translatedBody(selected.text, selected.translation, translationReplacesOriginal, showTranslations)} density={postDensity} className={translatedBodyClassName(selected.translation, translationReplacesOriginal, showTranslations, `${densityClasses.detailBody} text-post-foreground`, densityClasses.translation)} />}
             {translationReplacesOriginal&&selected.translationCursor&&continuationFor(selected)}
             {youtube&&titleTranslation}
@@ -3693,68 +3787,73 @@ export default function Home() {
             {(!selected.repost||isCommentedRepost(selected))&&<PostLinks post={selected} detail onOpenArticle={routePostLinkCard} />}
             {inlineNotes&&<PodcastShowNotes post={selected} density={postDensity} onOpen={index=>setImageViewer({post:selected,index})}/>}
             {referenceDetailFetch?.xPostId===selected.xPostId&&<div data-reference-detail-fetch className={`mt-5 rounded-2xl border px-4 py-3 text-sm ${referenceDetailFetch.status==='failed'?'border-destructive/30 bg-destructive/5':'border-primary/25 bg-primary/5'}`} role="status">
-              <div className="flex items-center gap-2 font-medium">{referenceDetailFetch.status!=='failed'&&!referenceDetailFetch.paused&&<LoaderCircle className="size-4 animate-spin text-primary"/>}<span>{referenceDetailFetch.status==='failed'?'原推加载失败':referenceFetchLabel(referenceDetailFetch.status)}</span></div>
+              <div className="flex items-center gap-2 font-medium">{referenceDetailFetch.status!=='failed'&&!referenceDetailFetch.paused&&<LoaderCircle className="size-4 animate-spin text-primary"/>}<span>{referenceDetailFetch.status==='failed'?t('原推加载失败'):referenceFetchLabel(referenceDetailFetch.status)}</span></div>
               {referenceDetailFetch.error&&<p className="mt-1 text-xs leading-5 text-muted-foreground">{referenceDetailFetch.error}</p>}
-              {(referenceDetailFetch.status==='failed'||referenceDetailFetch.paused)&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>void loadReferenceDetail(selected.xPostId,referenceDetailFetch.paused)}><RefreshCw/>{referenceDetailFetch.paused?'查看进度':'重试加载'}</Button>}
+              {(referenceDetailFetch.status==='failed'||referenceDetailFetch.paused)&&<Button className="mt-3" size="sm" variant="outline" onClick={()=>void loadReferenceDetail(selected.xPostId,referenceDetailFetch.paused)}><RefreshCw/>{referenceDetailFetch.paused?t('查看进度'):t('重试加载')}</Button>}
             </div>}
             {selectedAggregate&&!selectedAggregate.fetched&&referenceDetailFetch?.xPostId!==selected.xPostId&&<div data-detail-source-fetch className="mt-5 flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3" role="status">
               <div className="min-w-0 flex-1"><div className="text-sm font-medium">{referenceFetchLabel(selectedAggregateFetch?.status)}</div>{selectedAggregateFetch?.error&&<p className="mt-1 truncate text-xs text-muted-foreground" title={selectedAggregateFetch.error}>{selectedAggregateFetch.error}</p>}</div>
-              <Button size="sm" variant="outline" disabled={selectedAggregateFetching} onClick={()=>void fetchAggregateRoot(selectedAggregate)}>{selectedAggregateFetching?<LoaderCircle className="animate-spin"/>:<RefreshCw/>}{selectedAggregateFetch?.paused?'查看进度':selectedAggregateFetch?.status==='failed'?'重试':'抓取'}</Button>
+              <Button size="sm" variant="outline" disabled={selectedAggregateFetching} onClick={()=>void fetchAggregateRoot(selectedAggregate)}>{selectedAggregateFetching?<LoaderCircle className="animate-spin"/>:<RefreshCw/>}{selectedAggregateFetch?.paused?t('查看进度'):selectedAggregateFetch?.status==='failed'?t('重试'):t('抓取')}</Button>
             </div>}
-            {!selected.translationCursor&&['queued','translating'].includes(selected.translationStatus||'')&&<div className="mt-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3" role="status"><div className="flex items-center gap-2 text-sm font-medium"><LoaderCircle className="size-4 animate-spin text-primary"/><span>{selected.translationStatus==='queued'?'原推已抓取，等待翻译':'原推已抓取，正在翻译'}</span></div></div>}
-            {selectedTranslationError&&<div className="mt-5 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3" role="alert"><div className="text-sm font-medium">部分帖子翻译失败</div><p className="mt-1 text-xs leading-5 text-muted-foreground">{selectedTranslationError}</p><Button className="mt-3" size="sm" variant="outline" disabled={selectedTranslationBusy} onClick={()=>void requestTranslation(selected)}>重试失败项</Button></div>}
+            {!selected.translationCursor&&['queued','translating'].includes(selected.translationStatus||'')&&<div className="mt-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3" role="status"><div className="flex items-center gap-2 text-sm font-medium"><LoaderCircle className="size-4 animate-spin text-primary"/><span>{selected.translationStatus==='queued'?t('原推已抓取，等待翻译'):t('原推已抓取，正在翻译')}</span></div></div>}
+            {selectedTranslationError&&<div className="mt-5 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3" role="alert"><div className="text-sm font-medium">{t('部分帖子翻译失败')}</div><p className="mt-1 text-xs leading-5 text-muted-foreground">{selectedTranslationError}</p><Button className="mt-3" size="sm" variant="outline" disabled={selectedTranslationBusy} onClick={()=>void requestTranslation(selected)}>{t('重试失败项')}</Button></div>}
             {referenceResolution?.parentXPostId===selected.xPostId&&<div className={`mt-5 rounded-2xl border px-4 py-3 text-sm ${referenceResolution.status==='failed'?'border-destructive/30 bg-destructive/5':'border-primary/25 bg-primary/5'}`} role="status">
-              <div className="flex items-center gap-2 font-medium">{referenceResolution.status==='fetching'&&<LoaderCircle className="size-4 animate-spin text-primary"/>}<span>{referenceResolution.status==='fetching'?'正在补齐原推…':'原推补抓失败'}</span></div>
-              {referenceResolution.error&&<p className="mt-1 text-xs leading-5 text-muted-foreground">{referenceResolution.error}，可再次点击卡片重试。</p>}
+              <div className="flex items-center gap-2 font-medium">{referenceResolution.status==='fetching'&&<LoaderCircle className="size-4 animate-spin text-primary"/>}<span>{referenceResolution.status==='fetching'?t('正在补齐原推…'):t('原推补抓失败')}</span></div>
+              {referenceResolution.error&&<p className="mt-1 text-xs leading-5 text-muted-foreground">{referenceResolution.error}{t('，可再次点击卡片重试。')}</p>}
             </div>}
-            {selected.contentTruncated && (!selected.repost||isCommentedRepost(selected)) && <p className="mt-3 text-xs text-muted-foreground">正文在保存时超出本地上限，已保留可用部分；可通过下方入口查看 X 原帖。</p>}
+            {selected.contentTruncated && (!selected.repost||isCommentedRepost(selected)) && <p className="mt-3 text-xs text-muted-foreground">{t('正文在保存时超出本地上限，已保留可用部分；可通过下方入口查看 X 原帖。')}</p>}
             {!hideQuote&&<QuotePostCard showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={selected} detail density={postDensity} onOpenReference={openReference} />}
             {!inlineNotes&&(!selected.repost||isCommentedRepost(selected))&&<><PostMedia post={selected} detail onOpen={(index) => setImageViewer({ post: selected, index })} /></>}
             <div className="mt-4 text-sm text-muted-foreground">{selected.fullTime}</div>
             {!youtube&&titleTranslation}
-            {selected.translationStatus==='skipped'&&(!canTranslatePost(selected)||selected.translationSkipReason==='undetermined')&&!youtube&&<p className="mt-3 text-sm text-muted-foreground" role="status">{translationSkipLabel(selected.translationSkipReason)}</p>}
+            {selected.translationStatus==='skipped'&&(!canTranslatePost(selected)||selected.translationSkipReason==='undetermined')&&!youtube&&<p className="mt-3 text-sm text-muted-foreground" role="status">{t(translationSkipLabel(selected.translationSkipReason))}</p>}
             <PostThread continuationFor={continuationFor} posts={selected.thread||[]} density={postDensity} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} onOpenImage={(post,index)=>setImageViewer({post,index})} onOpenReference={openReference} onOpenArticle={routePostLinkCard}/>
             {selected.id&&<div data-detail-actions className="mt-6 flex min-w-0 flex-wrap items-center gap-2 border-y border-border py-3">
               {postCategoryBadge(selected)}
               <RecommendationBadge isRecommended={selected.isRecommended} />
               <SourceAttribution source={selected.source} youtube={isYouTubePost(selected.xPostId)} podcast={!!selected.podcast} />
-              {autoReadFailures.has(selected.id)&&!pendingActions.has(`read:${selected.id}`)&&<button type="button" className="shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" onClick={()=>void confirmRead([selected.id],true,true)}>自动已读失败</button>}
-              {pendingActions.has(`read:${selected.id}`)&&<LoaderCircle className="size-4 animate-spin text-primary" aria-label="保存已读状态"/>}
+              {autoReadFailures.has(selected.id)&&!pendingActions.has(`read:${selected.id}`)&&<button type="button" className="shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" onClick={()=>void confirmRead([selected.id],true,true)}>{t('自动已读失败')}</button>}
+              {pendingActions.has(`read:${selected.id}`)&&<LoaderCircle className="size-4 animate-spin text-primary" aria-label={t('保存已读状态')}/>}
               <div className="ml-auto post-card-actions post-list-actions">
-                {!isYouTubePost(selected.xPostId)&&<button type="button" className="inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label="用 AI 解释" title="AI" onClick={() => openAiPost(selected)}><Bot className="size-4" /></button>}
-                {renderTranslationButton(selected, 'detail', hideQuote)}
+                {!isYouTubePost(selected.xPostId)&&<button type="button" className="inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label={t('用 AI 解释')} title="AI" onClick={() => openAiPost(selected)}><Bot className="size-4" /></button>}
+                {renderTranslationButton(selected, 'detail', hideQuote, selected.replyParent?.xPostId === parentKey)}
                 <FavoriteButton className="shrink-0 rounded-full p-[0.35rem] hover:bg-muted" favorite={selected.favorite} kind={selected.favoriteKind} pending={pendingActions.has(`favorite:${selected.id}`)} onSelect={kind=>void toggleFavorite(selected.id,kind!==null,kind??undefined)}/>
                 <PostShareButton post={sharePostData(selected)} />
-                {configuredX.length>0&&/^[0-9]+$/.test(selected.xPostId)&&<button type="button" className="inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50" aria-label="重抓帖子全文" title={xUnavailable|| (detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'?'正在重抓帖子全文':'重抓帖子全文')} disabled={!!xUnavailable||detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'} onClick={()=>void refetchDetail(selected)}>{detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'?<LoaderCircle className="size-4 animate-spin"/>:<RefreshCw className="size-4"/>}</button>}
+                {configuredX.length>0&&/^[0-9]+$/.test(selected.xPostId)&&<button type="button" className="inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50" aria-label={t('重抓帖子全文')} title={xUnavailable|| (detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'?t('正在重抓帖子全文'):t('重抓帖子全文'))} disabled={!!xUnavailable||detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'} onClick={()=>void refetchDetail(selected)}>{detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status==='fetching'?<LoaderCircle className="size-4 animate-spin"/>:<RefreshCw className="size-4"/>}</button>}
                 <PostSourceLink href={selected.sourceUrl} />
               </div>
             </div>}
             {!selected.id&&selected.sourceUrl&&<div className="mt-3 flex justify-end"><PostSourceLink href={selected.sourceUrl} /></div>}
-            {detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status!=='fetching'&&<p className={`mt-2 text-xs ${detailRefetch.status==='failed'?'text-destructive':'text-muted-foreground'}`} role="status">{detailRefetch.status==='failed'?detailRefetch.error||'重抓失败':'已更新全文'}</p>}
-            {detailPage && selected.note && <div className="mt-6 rounded-2xl border border-ai-border bg-ai-muted p-4"><div className="flex items-center gap-2 text-sm font-semibold text-ai-foreground"><Sparkles className="size-4" />评分说明</div><p className="mt-2 text-sm leading-6 text-muted-foreground">{selected.note}</p></div>}
-            {selected.id&&<div className="mt-8 flex flex-wrap gap-2"><Button variant="ghost" onClick={() => void showRawData(selected)}><FileText />查看原始数据</Button></div>}
+            {detailRefetch?.xPostId===selected.xPostId&&detailRefetch.status!=='fetching'&&<p className={`mt-2 text-xs ${detailRefetch.status==='failed'?'text-destructive':'text-muted-foreground'}`} role="status">{detailRefetch.status==='failed'?detailRefetch.error||t('重抓失败'):t('已更新全文')}</p>}
+            {detailPage && selected.note && <div className="mt-6 rounded-2xl border border-ai-border bg-ai-muted p-4"><div className="flex items-center gap-2 text-sm font-semibold text-ai-foreground"><Sparkles className="size-4" />{t('评分说明')}</div><p className="mt-2 text-sm leading-6 text-muted-foreground">{selected.note}</p></div>}
+            {selected.id&&<div className="mt-8 flex flex-wrap gap-2"><Button variant="ghost" onClick={() => void showRawData(selected)}><FileText />{t('查看原始数据')}</Button></div>}
           </div>
   );
   }
+  const authorChannelName = authorChannelId
+    ? (authorChannel?.name === authorChannelId ? null : authorChannel?.name)
+      ?? posts.find(post => post.youtubeChannelId === authorChannelId || post.podcast?.pid === authorChannelId)?.author
+      ?? (podcastAuthorId ? t('小宇宙节目') : t('YouTube 频道'))
+    : undefined;
   const authorCategorySelect = authorChannel?.manageable && configuredCategories ? (
     <div className="min-w-0 max-w-28 sm:max-w-36">
       <SourceCategorySelect id="author-default-category" sourceName={authorChannel.name} categories={configuredCategories}
-        value={authorChannel.category} required={!podcastAuthorId} disabled={authorCategorySaving} onChange={changeAuthorCategory} />
+        value={authorChannel.category} disabled={authorCategorySaving} onChange={changeAuthorCategory} />
     </div>
   ) : null;
   const activeGroupDetail=selected&&groupDetail?.focusXId===selected.xPostId?groupDetail:null;
   const postDetailContent=selected&&(!selected.id&&selected.text==='原推尚未抓取'&&referenceDetailFetch?.xPostId===selected.xPostId?<div data-detail-load-status className="px-6 py-12 text-center" role={referenceDetailFetch.status==='failed'?'alert':'status'}>
-    <p className="font-semibold">{referenceDetailFetch.status==='failed'?'帖子加载失败':referenceFetchLabel(referenceDetailFetch.status)}</p>
+    <p className="font-semibold">{referenceDetailFetch.status==='failed'?t('帖子加载失败'):referenceFetchLabel(referenceDetailFetch.status)}</p>
     {referenceDetailFetch.error&&<p className="mt-2 text-sm text-muted-foreground">{referenceDetailFetch.error}</p>}
-    {(referenceDetailFetch.status==='failed'||referenceDetailFetch.paused)&&<Button className="mt-4" variant="outline" onClick={()=>void loadReferenceDetail(selected.xPostId,referenceDetailFetch.paused)}>{referenceDetailFetch.paused?'查看进度':'重试加载'}</Button>}
+    {(referenceDetailFetch.status==='failed'||referenceDetailFetch.paused)&&<Button className="mt-4" variant="outline" onClick={()=>void loadReferenceDetail(selected.xPostId,referenceDetailFetch.paused)}>{referenceDetailFetch.paused?t('查看进度'):t('重试加载')}</Button>}
   </div>:activeGroupDetail?<div data-group-detail-page data-group-detail={activeGroupDetail.key}>
     <article data-detail-post={activeGroupDetail.root.xPostId} data-detail-readable={activeGroupDetail.rootReadable?'true':'false'} data-post-id={activeGroupDetail.root.id} data-unread={String(activeGroupDetail.root.unread)}>{renderPostDetail(activeGroupDetail.root)}</article>
     <div className="ml-5 border-l-2 border-border pl-1 max-sm:ml-3" data-detail-members>
       {activeGroupDetail.posts.map(post=><article key={post.id} data-detail-post={post.xPostId} data-detail-readable={String(memberAutoReadable(post,compact.inTopic))} data-post-id={post.id} data-unread={String(post.unread)} data-tree-depth={post.treeDepth} data-tree-parent={post.treeParentKey} style={treeIndent(post.treeDepth)} className="border-t border-border"><TreeLevel depth={post.treeDepth}/>{renderPostDetail(post,post.treeParentKey??activeGroupDetail.key)}</article>)}
-      {activeGroupDetail.loaded&&!activeGroupDetail.posts.length&&<p className="px-6 py-4 text-sm text-muted-foreground">当前条件下无匹配跟帖</p>}
-      {activeGroupDetail.updatesAvailable&&<p className="px-6 py-3 text-sm text-muted-foreground">跟帖有更新，可以继续阅读，返回列表刷新查看。</p>}
+      {activeGroupDetail.loaded&&!activeGroupDetail.posts.length&&<p className="px-6 py-4 text-sm text-muted-foreground">{t('当前条件下无匹配跟帖')}</p>}
+      {activeGroupDetail.updatesAvailable&&<p className="px-6 py-3 text-sm text-muted-foreground">{t('跟帖有更新，可以继续阅读，返回列表刷新查看。')}</p>}
       {activeGroupDetail.error&&<p role="alert" className="px-6 py-3 text-sm text-destructive">{activeGroupDetail.error}</p>}
-      {(!activeGroupDetail.loaded||activeGroupDetail.nextCursor||activeGroupDetail.error)&&<div className="p-4"><Button variant="outline" disabled={activeGroupDetail.loading} onClick={()=>void loadGroupDetailMembers(activeGroupDetail.refreshRequired)}>{activeGroupDetail.loading?'正在加载…':activeGroupDetail.refreshRequired?'重新加载跟帖':activeGroupDetail.error?'重试加载':'再加载最多 50 条跟帖'}</Button></div>}
+      {(!activeGroupDetail.loaded||activeGroupDetail.nextCursor||activeGroupDetail.error)&&<div className="p-4"><Button variant="outline" disabled={activeGroupDetail.loading} onClick={()=>void loadGroupDetailMembers(activeGroupDetail.refreshRequired)}>{activeGroupDetail.loading?t('正在加载…'):activeGroupDetail.refreshRequired?t('重新加载跟帖'):activeGroupDetail.error?t('重试加载'):t('再加载最多 50 条跟帖')}</Button></div>}
     </div>
   </div>:renderPostDetail(selected));
 
@@ -3791,7 +3890,7 @@ export default function Home() {
         const data = await readerJson<{posts?:Record<string,unknown>[];entries?:Record<string,unknown>[];nextCursor?:string|null}>(listPath+'?'+query,signal);
         const next = data.nextCursor ?? null;
         if (!showingAggregates && data.posts) return {cards:data.posts.map(p=>flat(parsePost(p))),next};
-        if (!data.entries) throw new Error('视频列表加载失败');
+        if (!data.entries) throw new Error(t('视频列表加载失败'));
         const page = parseAggregatePage(data.entries);
         const roots = new Map(page.aggregates.map(group=>[group.xPostId,group]));
         const singles = new Map(page.posts.map(p=>[p.id,p]));
@@ -3858,7 +3957,7 @@ export default function Home() {
     setVideoSession(null);
     setVideoTranslations(new Map());
     setVideoBody(false);
-    openAuthorTimeline(handle, Boolean(youtubeAuthorChannel(handle)), 'video');
+    openAuthorTimeline(handle, Boolean(youtubeAuthorChannel(handle)), 'video',playback.items[playback.index]?.post.xAuthorId);
   }
 
   function closeVideo() {
@@ -3889,7 +3988,7 @@ export default function Home() {
   const overlay = player && <VideoOverlay miniPlayerSide={miniPlayerSide} key={player.id} active={!!videoSession} playback={player} xVideoQuality={xVideoQuality} openChannel={openVideoChannel} close={closeVideo} detail={videoBody} showDetail={showVideoBody}
     translated={showTranslations} problem={readerActionError || translationRequestError}
     read={readVideo}
-    resolve={post=>mergeConfirmedPost(videoTranslations.get(post.id) ?? post, -1)}
+    resolve={post=>mergeConfirmedPost(videoTranslations.has(post.id) ? mergePostTranslation(post, videoTranslations.get(post.id)!) : post, -1)}
     actions={post=><>
       {renderTranslationButton(post, 'video')}
       {/^\d+$/.test(post.id) && <FavoriteButton favorite={post.favorite} kind={post.favoriteKind} pending={pendingActions.has('favorite:'+post.id)}
@@ -3899,27 +3998,27 @@ export default function Home() {
 
   return (
     <VideoPreloadContext.Provider value={videoPreloader.register}><OpenVideo.Provider value={openVideo}><InlineArticleContext.Provider value={target=>void routeInlineTarget(target)}><div className="min-h-screen w-full max-w-full overflow-x-clip bg-background text-foreground">
-      {linkRoutingError&&<div role="alert" className="fixed left-4 right-4 top-4 z-[100] rounded-xl border bg-background p-3 text-sm shadow-lg">{linkRoutingError}{linkRoutingSource&&<a href={linkRoutingSource} target="_blank" rel="noopener noreferrer" className="ml-3 underline">打开原链接</a>}<button className="ml-3 underline" onClick={()=>{linkRouteGeneration.current++;setLinkRoutingError('');}}>关闭</button></div>}
+      {linkRoutingError&&<div role="alert" className="fixed left-4 right-4 top-4 z-[100] rounded-xl border bg-background p-3 text-sm shadow-lg">{linkRoutingError}{linkRoutingSource&&<a href={linkRoutingSource} target="_blank" rel="noopener noreferrer" className="ml-3 underline">{t('打开原链接')}</a>}<button className="ml-3 underline" onClick={()=>{linkRouteGeneration.current++;setLinkRoutingError('');}}>{t('关闭')}</button></div>}
       <div className={detailPage?'hidden':'mx-auto grid min-h-screen w-full max-w-[1440px] grid-cols-[220px_minmax(0,1fr)] max-xl:grid-cols-[200px_minmax(0,1fr)] max-md:block'}>
         <aside className="sticky top-0 flex h-screen flex-col border-r border-sidebar-border bg-sidebar px-4 py-5 text-sidebar-foreground max-md:hidden">
           <div className="mb-9 flex items-center gap-3 px-2">
             <img src="/favicon-thread.png" alt="Silk Reader" className="size-10 shrink-0 object-contain" />
-            <div><div className="font-semibold tracking-tight">Silk Reader</div><div className="text-xs text-muted-foreground">个人信息库</div></div>
+            <div><div className="font-semibold tracking-tight">Silk Reader</div><div className="text-xs text-muted-foreground">{t('个人信息库')}</div></div>
           </div>
-          <nav className="space-y-1" aria-label="主导航">
+          <nav className="space-y-1" aria-label={t('主导航')}>
             <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium ${view === 'timeline' && !onlyFavorites && category === '全部' ? 'bg-sidebar-accent' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={showAll}>
-              <Inbox className="size-[18px] text-primary" />全部<span className="ml-auto rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{showingAggregates&&timelineSummaryStatus!=='ready'?(timelineSummaryStatus==='loading'?'…':'待刷新'):unreadTotal}</span>
+              <Inbox className="size-[18px] text-primary" />{t('全部')}<span className="ml-auto rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{showingAggregates&&timelineSummaryStatus!=='ready'?(timelineSummaryStatus==='loading'?'…':t('待刷新')):unreadTotal}</span>
             </button>
-            <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === 'timeline' && onlyFavorites ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={showFavorites}><Bookmark className="size-[18px]" />收藏</button>
-            <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === 'runs' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={() => navigate('runs')}><History className="size-[18px]" />抓取记录</button>
+            <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === 'timeline' && onlyFavorites ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={showFavorites}><Bookmark className="size-[18px]" />{t('收藏')}</button>
+            <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === 'runs' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={() => navigate('runs')}><History className="size-[18px]" />{t('抓取记录')}</button>
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
-          <div className="mt-8 px-3 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">分类</div>
+          <div className="mt-8 px-3 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{t('分类')}</div>
           <div className="mt-3 space-y-0.5">
-            {categories.slice(1).map((item) => <button key={item} onClick={() => showCategory(item)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${view === 'timeline' && category === item ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryAccent(item) }} /><span className="min-w-0 flex-1 truncate">{item}</span>{categoryPercentages[item]!==undefined&&<span className="text-xs tabular-nums text-muted-foreground">{categoryPercentages[item]}</span>}</button>)}
+            {categories.slice(1).map((item) => <button key={item} onClick={() => showCategory(item)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${view === 'timeline' && category === item ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryAccent(item) }} /><span className="min-w-0 flex-1 truncate">{categoryLabel(item)}</span>{categoryPercentages[item]!==undefined&&<span className="text-xs tabular-nums text-muted-foreground">{categoryPercentages[item]}</span>}</button>)}
           </div>
           </div>
-          <button onClick={openSettings} className={`mt-2 flex shrink-0 items-center gap-7 rounded-xl px-3 py-2.5 text-sm transition ${view === 'settings' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><SettingsIcon count={pendingChannels}/>设置</button>
+          <button onClick={openSettings} className={`mt-2 flex shrink-0 items-center gap-7 rounded-xl px-3 py-2.5 text-sm transition ${view === 'settings' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><SettingsIcon count={pendingChannels}/>{t('设置')}</button>
         </aside>
 
         <main className="min-w-0 max-w-full bg-card pb-16 md:pb-0">
@@ -3940,22 +4039,32 @@ export default function Home() {
           <div data-timeline-toolbar data-toolbar-hidden={!fixedToolbar&&toolbarHidden&&!readerNoticeError&&!xSearchVisible?'true':'false'}
             {...toolbarTaps} className={`sticky top-0 z-20 touch-manipulation bg-card/95 backdrop-blur-xl transition-transform duration-200 ease-out will-change-transform ${!fixedToolbar&&toolbarHidden&&!readerNoticeError&&!xSearchVisible?(compact.blocked&&!compact.inTopic?'-translate-y-full':'-translate-y-[calc(100%-1.8px)]'):'translate-y-0'}`}>
           {authorFilter ? <header data-author-timeline-header data-toolbar-blank className={`grid min-h-14 items-center gap-y-2 border-b border-border px-6 py-2 max-sm:px-3 ${authorCategorySelect ? 'grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-1 sm:gap-x-2' : 'grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2'}`}>
-            <button type="button" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label="返回之前的帖子列表" onClick={closeAuthor}><ChevronLeft className="size-5" /></button>
-            <div data-toolbar-blank className="min-w-0 text-left"><div className="w-fit max-w-full truncate text-sm font-semibold leading-5">{authorChannelId ? ((authorChannel?.name===authorChannelId?null:authorChannel?.name) ?? posts.find(post=>post.youtubeChannelId===authorChannelId||post.podcast?.pid===authorChannelId)?.author ?? (podcastAuthorId?'小宇宙节目':'YouTube 频道')) : authorFilter}</div><div className="w-fit max-w-full truncate text-xs leading-4 text-muted-foreground">{postTotal.toLocaleString('zh-CN')} {podcastAuthorId?'集':authorChannelId?'条视频':'条帖子'}</div></div>
+            <button type="button" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label={t('返回之前的帖子列表')} onClick={closeAuthor}><ChevronLeft className="size-5" /></button>
+            <div data-toolbar-blank className="min-w-0 text-left"><div className="w-fit max-w-full truncate text-sm font-semibold leading-5">{authorChannelId ? authorChannelName : currentAuthorHandle}</div><div className="w-fit max-w-full truncate text-xs leading-4 text-muted-foreground">{authorListReady&&<>{postTotal.toLocaleString(locale())} {podcastAuthorId?t('集'):authorChannelId?t('条视频'):t('条帖子')}</>}</div></div>
             {authorCategorySelect}
             <div className="ml-auto flex shrink-0 items-center">
-              <button type="button" onClick={()=>void toggleAuthorBlock()} disabled={authorBlockSaving||Boolean(authorChannelId&&!authorChannel?.manageable)} className={`inline-flex shrink-0 items-center justify-center rounded-full text-xs font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none ${authorCategorySelect?'size-9':'gap-1 px-2 py-1.5'} ${authorBlocked?'text-destructive hover:text-destructive':'text-muted-foreground hover:text-foreground'}`} aria-label={authorBlocked?`取消屏蔽 ${authorChannel?.name??authorFilter} 的抓取`:`屏蔽抓取 ${authorChannel?.name??authorFilter}`} title={authorBlocked?'取消屏蔽后，定时采集会重新收录该作者':'屏蔽后，定时采集不再收录该作者'}><Ban className="size-4" />{!authorCategorySelect&&(authorBlocked?'取消屏蔽':'屏蔽抓取')}</button>
-              {(authorChannelId||configuredX.length>0)&&<button type="button" onClick={()=>void refreshAuthor()} disabled={(!authorChannelId&&!!xUnavailable)||authorFetch.status==='submitting'||authorRefreshPending||Boolean(authorChannelId&&(!authorChannel?.manageable||authorBlocked))} className="grid size-9 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:pointer-events-none" aria-label={podcastAuthorId?"补抓节目单集":authorChannelId?"补抓频道视频":(xUnavailable||'刷新作者帖子')} title={podcastAuthorId?'补抓节目最近单集':authorChannelId?'补抓频道最近 50 条候选视频':authorFetch.status==='failed'?(authorFetch.error||'抓取或评分失败，点击重试'):authorFetch.status==='success'?`已抓取并评分 ${authorFetch.observedCount??0} 条，点击再次刷新`:authorFetch.status==='classifying'?'已抓取，分类评分待完成':(xUnavailable||'刷新作者帖子')}><RefreshCw className={`size-4 ${['queued','fetching','classifying','waiting_collector'].includes(authorFetch.status)?'animate-spin':''}`} /></button>}
-              {(!manualYouTube || manualChannelUrl) && <SourceLink href={manualChannelUrl ?? (podcastAuthorId?`https://www.xiaoyuzhoufm.com/podcast/${podcastAuthorId}`:authorChannelId?`https://www.youtube.com/channel/${authorChannelId}`:`https://x.com/${authorFilter.replace(/^@/, '')}`)} onOpen={openSourceBrowser} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={authorChannelId?(podcastAuthorId?'在小宇宙打开节目':'在 YouTube 打开频道'):`在 X 打开作者 ${authorFilter}`} title={authorChannelId?'跳转到原站':'跳转到 X 作者主页'}>{authorChannelId?<YouTubePlatformIcon/>:<ExternalLink className="size-4" aria-hidden="true" />}</SourceLink>}
+              <button type="button" onClick={()=>void toggleAuthorBlock()} disabled={authorBlockSaving||Boolean(authorChannelId&&!authorChannel?.manageable)} className={`inline-flex shrink-0 items-center justify-center rounded-full text-xs font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none ${authorCategorySelect?'size-9':'gap-1 px-2 py-1.5'} ${authorBlocked?'text-destructive hover:text-destructive':'text-muted-foreground hover:text-foreground'}`} aria-label={authorBlocked?`${t('取消屏蔽')} ${authorChannel?.name??authorFilter} ${t('的抓取')}`:`${t('屏蔽抓取')} ${authorChannel?.name??authorFilter}`} title={authorBlocked?t('取消屏蔽后，定时采集会重新收录该作者'):t('屏蔽后，定时采集不再收录该作者')}><Ban className="size-4" />{!authorCategorySelect&&(authorBlocked?t('取消屏蔽'):t('屏蔽抓取'))}</button>
+              {(authorChannelId||configuredX.length>0)&&<button type="button" onClick={()=>void refreshAuthor()} disabled={(!authorChannelId&&!!xUnavailable)||authorFetch.status==='submitting'||authorRefreshPending||Boolean(authorChannelId&&(!authorChannel?.manageable||authorBlocked))} className="grid size-9 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:pointer-events-none" aria-label={podcastAuthorId?t('补抓节目单集'):authorChannelId?t('补抓频道视频'):(xUnavailable||t('刷新作者帖子'))} title={podcastAuthorId?t('补抓节目最近单集'):authorChannelId?t('补抓频道最近 50 条候选视频'):authorFetch.status==='failed'?(authorFetch.error||t('抓取或评分失败，点击重试')):authorFetch.status==='success'?`${t('已抓取并评分')} ${authorFetch.observedCount??0} ${t('条，点击再次刷新')}`:authorFetch.status==='classifying'?t('已抓取，分类评分待完成'):(xUnavailable||t('刷新作者帖子'))}><RefreshCw className={`size-4 ${['queued','fetching','classifying','waiting_collector'].includes(authorFetch.status)?'animate-spin':''}`} /></button>}
+              {(!manualYouTube || manualChannelUrl) && <SourceLink href={manualChannelUrl ?? (podcastAuthorId?`https://www.xiaoyuzhoufm.com/podcast/${podcastAuthorId}`:authorChannelId?`https://www.youtube.com/channel/${authorChannelId}`:xProfileUrl(currentAuthorHandle||authorFilter,authorId))} onOpen={openSourceBrowser} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={authorChannelId?(podcastAuthorId?t('在小宇宙打开节目'):t('在 YouTube 打开频道')):`${t('在 X 打开作者')} ${currentAuthorHandle}`} title={authorChannelId?t('跳转到原站'):t('跳转到 X 作者主页')}>{authorChannelId?<YouTubePlatformIcon/>:<ExternalLink className="size-4" aria-hidden="true" />}</SourceLink>}
             </div>
             {!authorChannelId&&xUnavailable&&<small className="col-start-2 col-end-[-1] text-muted-foreground">{configuredX[0].name} · {xUnavailable}</small>}
-            {!manualYouTube&&<AuthorSubscription key={authorFilter} handle={authorFilter} rows={collectors} categories={configuredCategories}
-              onChange={()=>{if(authorFilterRef.current===authorFilter)setSubscriptionRevision(n=>n+1)}}/>}
+            {!manualYouTube&&<AuthorSubscription key={authorFilter+':'+authorId} handle={authorFilter} userId={authorId} rows={collectors} categories={configuredCategories}
+              channelName={authorChannelName} revision={subscriptionRevision}
+              onChange={(_,userId)=>{
+                if(authorFilterRef.current!==authorFilter || authorIdRef.current!==authorId)return;
+                if(!authorId && userId && /^[1-9]\d{0,24}$/.test(userId)) {
+                  const url=new URL(window.location.href);
+                  url.searchParams.set('userId',userId);
+                  window.history.replaceState(window.history.state,'',url);
+                  rememberAuthorId(userId);
+                }
+                setSubscriptionRevision(n=>n+1)
+              }}/>}
             {authorChannelId&&!emptyChannelError&&authorFetch.status!=='idle'&&<p role="status" className="col-start-2 col-end-[-1] text-xs text-muted-foreground">
-              {authorFetch.status==='submitting'?'正在提交补抓':authorFetch.status==='queued'?(podcastAuthorId?'已排队，等待小宇宙采集':'已排队，等待 YouTube Collector'):authorFetch.status==='fetching'?(podcastAuthorId?'正在补抓节目单集':'正在补抓频道视频'):authorFetch.status==='success'?`补抓完成，新增 ${authorFetch.insertedCount??0} 条`:authorFetch.error||'频道补抓失败'}
+              {authorFetch.status==='submitting'?t('正在提交补抓'):authorFetch.status==='queued'?(podcastAuthorId?t('已排队，等待小宇宙采集'):t('已排队，等待 YouTube Collector')):authorFetch.status==='fetching'?(podcastAuthorId?t('正在补抓节目单集'):t('正在补抓频道视频')):authorFetch.status==='success'?`${t('补抓完成，新增')} ${authorFetch.insertedCount??0} ${t('条')}`:authorFetch.error||t('频道补抓失败')}
             </p>}
           </header> : topicView&&compact.job ? <TopicFilterToolbar filter={compact.job.filter} accent={categoryAccent(compact.job.filter.category||'全部')} onBack={compact.selectedTopic?compact.back:compact.normal} inTopic={!!compact.selectedTopic} recommendedOnly={compact.recommendedOnly} onRecommendedChange={compact.setRecommendedOnly}/> : <header data-list-filter-header className={listFilterHeaderClass} data-toolbar-blank>
-            {searchOpen ? <KeywordSearchBar openPostId={xPostId=>{searchInput.current?.blur();void navigateToReference({xPostId,author:'原推',handle:'',text:'',contentTruncated:false,links:[],mediaUrls:[]})}} instances={searchInstances} chosen={searchInstance??keywordSearch.state.collectorInstanceId} scope={activeSearchScope} draft={searchDraft} input={searchInput}
+            {searchOpen ? <KeywordSearchBar openPostId={xPostId=>{searchInput.current?.blur();void navigateToReference({xPostId,author:t('原推'),handle:'',text:'',contentTruncated:false,links:[],mediaUrls:[]})}} instances={searchInstances} chosen={searchInstance??keywordSearch.state.collectorInstanceId} scope={activeSearchScope} draft={searchDraft} input={searchInput}
               busy={externalSearchEnabled && keywordSearch.state.status==='loading' && keywordSearch.state.query===searchDraft.trim()}
               onDraft={setSearchDraft} onClose={closeKeywordSearch} onScope={(scope,id)=>{
                 if(scope===searchScope&&id===searchInstance)return;
@@ -3970,35 +4079,35 @@ export default function Home() {
               }}/> : <div data-toolbar-blank className="flex w-full min-w-0 items-center gap-1 max-sm:gap-0">
               <div ref={toolbarFilters} className="min-w-0 touch-pan-x overflow-x-auto overscroll-x-contain [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden">
               <div data-list-filter-values className={listFilterValuesClass}>
-                <div className={listFilterUnreadClass}><Switch checked={onlyUnread} onCheckedChange={(value)=>{if(compact.inTopic||compact.mode==='directory')compact.normal();setOnlyUnread(value);}} size="sm" aria-label="只显示未读" style={onlyUnread ? { backgroundColor: categoryAccent(category) } : undefined} />未读</div>
+                <div className={listFilterUnreadClass}><Switch checked={onlyUnread} onCheckedChange={(value)=>{if(compact.inTopic||compact.mode==='directory')compact.normal();setOnlyUnread(value);}} size="sm" aria-label={t('只显示未读')} style={onlyUnread ? { backgroundColor: categoryAccent(category) } : undefined} />{t('未读')}</div>
 
                 <span className="mx-0.5 h-5 w-px shrink-0 bg-border max-sm:mx-0 max-sm:h-4" aria-hidden="true" />
-                <button ref={qualityButton} type="button" onTouchStart={(event)=>{const touch=event.touches[0];qualityTouch.current=touch?{x:touch.clientX,y:touch.clientY}:null;}} onTouchEnd={(event)=>{const start=qualityTouch.current;qualityTouch.current=null;const touch=event.changedTouches[0];if(!start||!touch||Math.hypot(touch.clientX-start.x,touch.clientY-start.y)>12)return;event.preventDefault();event.stopPropagation();qualityTouchHandledAt.current=performance.now();toggleQualityPanel();}} onTouchCancel={()=>{qualityTouch.current=null;}} onClick={()=>{if(performance.now()-qualityTouchHandledAt.current<600)return;toggleQualityPanel();}} className={`${listFilterChipClass} touch-manipulation select-none transition ${qualityRange[0]!==0||qualityRange[1]!==10?'text-white shadow-sm':'bg-muted text-muted-foreground hover:text-foreground'}`} style={qualityRange[0]!==0||qualityRange[1]!==10?{backgroundColor:categoryAccent(category)}:undefined} aria-pressed={qualityRange[0]!==0||qualityRange[1]!==10} aria-expanded={qualityPanelOpen} aria-label="筛选质量分数" title="筛选质量分数"><Sparkles className="size-4" />{qualityRange[0]!==0||qualityRange[1]!==10?`${qualityRange[0]}–${qualityRange[1]}`:'质量'}</button>
+                <button ref={qualityButton} type="button" onTouchStart={(event)=>{const touch=event.touches[0];qualityTouch.current=touch?{x:touch.clientX,y:touch.clientY}:null;}} onTouchEnd={(event)=>{const start=qualityTouch.current;qualityTouch.current=null;const touch=event.changedTouches[0];if(!start||!touch||Math.hypot(touch.clientX-start.x,touch.clientY-start.y)>12)return;event.preventDefault();event.stopPropagation();qualityTouchHandledAt.current=performance.now();toggleQualityPanel();}} onTouchCancel={()=>{qualityTouch.current=null;}} onClick={()=>{if(performance.now()-qualityTouchHandledAt.current<600)return;toggleQualityPanel();}} className={`${listFilterChipClass} touch-manipulation select-none transition ${qualityRange[0]!==0||qualityRange[1]!==10?'text-white shadow-sm':'bg-muted text-muted-foreground hover:text-foreground'}`} style={qualityRange[0]!==0||qualityRange[1]!==10?{backgroundColor:categoryAccent(category)}:undefined} aria-pressed={qualityRange[0]!==0||qualityRange[1]!==10} aria-expanded={qualityPanelOpen} aria-label={t('筛选质量分数')} title={t('筛选质量分数')}><Sparkles className="size-4" />{qualityRange[0]!==0||qualityRange[1]!==10?`${qualityRange[0]}–${qualityRange[1]}`:t('质量')}</button>
                 {showingAggregates&&<DropdownMenu>
-                  <DropdownMenuTrigger type="button" className={toolbarMenuTriggerClass} style={{backgroundColor:categoryAccent(category)}} aria-label="选择聚合排序方式">
-                    {aggregateSortLabels[aggregateSort]}
+                  <DropdownMenuTrigger type="button" className={toolbarMenuTriggerClass} style={{backgroundColor:categoryAccent(category)}} aria-label={t('选择聚合排序方式')}>
+                    {t(aggregateSortLabels[aggregateSort])}
                     {aggregateSort==='quality'?<ScoreDescendingIcon className={listFilterDateIconClass} />:<ChevronDown className={listFilterDateIconClass} />}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" sideOffset={8} className={toolbarMenuContentClass}>
                     <DropdownMenuRadioGroup value={aggregateSort} onValueChange={(value)=>setAggregateSort(value as AggregateSort)}>
                       {Object.entries(aggregateSortLabels).map(([value,label])=><DropdownMenuRadioItem
-                        closeOnClick key={value} value={value} aria-label={value==='quality'?'分数倒序':undefined}
+                        closeOnClick key={value} value={value} aria-label={value==='quality'?t('分数倒序'):undefined}
                         className={`${toolbarMenuItemClass} ${aggregateSort===value?'focus:**:text-white':''} ${value==='quality'?'[&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden':''}`}
                         style={aggregateSort===value?{color:'#fff',backgroundColor:categoryAccent(category)}:undefined}
                       >
-                        {label}
+                        {t(label)}
                         {value==='quality'&&<ScoreDescendingIcon className="absolute right-1.5 size-4" />}
                       </DropdownMenuRadioItem>)}
                     </DropdownMenuRadioGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>}
                 <DropdownMenu>
-                  <DropdownMenuTrigger type="button" className={toolbarMenuTriggerClass} style={{backgroundColor:categoryAccent(category)}} aria-label="选择日期范围" title={showingAggregates?'按最近引用时间筛选':onlyFavorites?'按收藏时间筛选':'按帖子时间筛选'}>
-                    {dateRange==='all'?'全部':dateRange}<ChevronDown className={listFilterDateIconClass} />
+                  <DropdownMenuTrigger type="button" className={toolbarMenuTriggerClass} style={{backgroundColor:categoryAccent(category)}} aria-label={t('选择日期范围')} title={showingAggregates?t('按最近引用时间筛选'):onlyFavorites?t('按收藏时间筛选'):t('按帖子时间筛选')}>
+                    {dateRange==='all'?t('全部'):dateRange}<ChevronDown className={listFilterDateIconClass} />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" sideOffset={8} className={toolbarMenuContentClass}>
                     <DropdownMenuRadioGroup value={dateRange} onValueChange={(value)=>setDateRange(value as DateRange)}>
-                      {(['1d','5d','30d','all'] as const).map((value)=><DropdownMenuRadioItem closeOnClick key={value} value={value} className={`${toolbarMenuItemClass} ${dateRange===value?'focus:**:text-white':''}`} style={dateRange===value?{color:'#fff',backgroundColor:categoryAccent(category)}:undefined}>{value==='all'?'全部':value}</DropdownMenuRadioItem>)}
+                      {(['1d','5d','30d','all'] as const).map((value)=><DropdownMenuRadioItem closeOnClick key={value} value={value} className={`${toolbarMenuItemClass} ${dateRange===value?'focus:**:text-white':''}`} style={dateRange===value?{color:'#fff',backgroundColor:categoryAccent(category)}:undefined}>{value==='all'?t('全部'):value}</DropdownMenuRadioItem>)}
                     </DropdownMenuRadioGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -4015,30 +4124,30 @@ export default function Home() {
               </div>
               <div data-toolbar-blank="spacer" className="min-w-8 flex-1 self-stretch" />
               <div className="flex shrink-0 items-center gap-1.5 pl-1 max-sm:gap-px max-sm:pl-1">
-                <button type="button" className={`${listFilterActionClass} text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`} aria-label="搜索帖子" title="搜索" onClick={() => { setSearchOpen(true);window.requestAnimationFrame(() => searchInput.current?.focus()); }}><Search className="size-[18px]" /></button>
+                <button type="button" className={`${listFilterActionClass} text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`} aria-label={t('搜索帖子')} title={t('搜索')} onClick={() => { setSearchOpen(true);window.requestAnimationFrame(() => searchInput.current?.focus()); }}><Search className="size-[18px]" /></button>
               </div>
             </div>}
           </header>}
           {onlyFavorites&&!authorFilter&&!xSearchVisible&&<FavoriteKindFilter value={favoriteFilter} onChange={setFavoriteFilter}/>}
           {!xSearchVisible&&!compact.inTopic&&!compact.blocked&&<ListScrollProgress accent={categoryAccent(category)} feed={feedProgressData} feedState={feedProgressState.current}/>}
-          {!xSearchVisible&&view === 'timeline'&&!selected&&!imageViewer&&<ReaderNotice unit={(showingAggregates&&!compact.inTopic)?'项':'条'} error={readerNoticeError} unread={refreshNotice} onDismiss={dismissReaderNotice}/>}
+          {!xSearchVisible&&view === 'timeline'&&!selected&&!imageViewer&&<ReaderNotice unit={(showingAggregates&&!compact.inTopic)?t('项'):t('条')} error={readerNoticeError} unread={refreshNotice} onDismiss={dismissReaderNotice}/>}
           </div>
           {!authorFilter&&!xSearchVisible&&<MobileCategoryFilter side={mobileCategoryFilterSide} categories={categories} percentages={categoryPercentages} value={category} onCategoryChange={showMobileCategory} />}
           </>}
           <div ref={pullSurface} data-reader-list-surface className="relative">
           {(!compact.blocked||compact.mode==='directory'||compactProgressView)&&<div className="pointer-events-none absolute inset-x-0 top-0 grid h-12 -translate-y-full place-items-center text-sm text-muted-foreground" aria-live="polite">
-            <div className="flex items-center gap-2"><RefreshCw ref={pullIcon} className={`size-4 ${pullRefreshing ? 'animate-spin' : ''}`} /><span ref={pullLabel}>{pullRefreshing ? '正在刷新…' : '下拉刷新'}</span></div>
+            <div className="flex items-center gap-2"><RefreshCw ref={pullIcon} className={`size-4 ${pullRefreshing ? 'animate-spin' : ''}`} /><span ref={pullLabel}>{pullRefreshing ? t('正在刷新…') : t('下拉刷新')}</span></div>
           </div>}
           {xSearchVisible&&<XSearchResults state={keywordSearch.state} retry={()=>{
             const id=searchInstance??keywordSearch.state.collectorInstanceId
-            if(!searchInstances.some(row=>row.available&&row.id===id))return window.alert('请重新选择可用的采集器')
+            if(!searchInstances.some(row=>row.available&&row.id===id))return window.alert(t('请重新选择可用的采集器'))
             void keywordSearch.start(keywordSearch.state.query,undefined,id)
           }}/>}
 
           {!compact.blocked&&<>
-          <section hidden={xSearchVisible&&!xResultPageReady} aria-label={showingAggregates?'聚合围观时间线':'信息时间线'} data-aggregate-style={showingAggregates?aggregateStyle:undefined}>
+          <section hidden={xSearchVisible&&!xResultPageReady} aria-label={showingAggregates?t('聚合围观时间线'):t('信息时间线')} data-aggregate-style={showingAggregates?aggregateStyle:undefined}>
             <MasonryTimeline>
-            {(showingAggregates?visibleTimelineEntries:visiblePosts.map((post):TimelineDisplayEntry=>({kind:'single',post}))).map((entry) => {
+            {(!authorListReady?[]:showingAggregates?visibleTimelineEntries:visiblePosts.map((post):TimelineDisplayEntry=>({kind:'single',post}))).map((entry) => {
               if(entry.kind==='group'){const group=entry.group;
               const members=membersByKey[group.xPostId];
               const header=headerPostFromAggregate(group);
@@ -4074,12 +4183,12 @@ export default function Home() {
                 }}>
                   <article data-topic-progress-post={compact.inTopic&&group.rootMatches?header.id:undefined} data-aggregate-context="" data-post-id={group.rootMatches?header.id:undefined} data-unread={group.rootMatches&&group.rootUnread?'true':'false'} className={`timeline-card-root ${theme.header}`} onClick={(event)=>toggleListPostBody(event,`agg:${header.xPostId}`,header.contentTruncated)}>
                     <div className="reader-video-row timeline-card-row flex gap-3.5">
-                      {pendingActions.has(`group:${group.xPostId}`)&&<LoaderCircle className="timeline-card-indicator absolute left-1 top-6 size-4 animate-spin text-primary" aria-label="保存聚合已读状态"/>}
+                      {pendingActions.has(`group:${group.xPostId}`)&&<LoaderCircle className="timeline-card-indicator absolute left-1 top-6 size-4 animate-spin text-primary" aria-label={t('保存聚合已读状态')}/>}
                       {!pendingActions.has(`group:${group.xPostId}`)&&group.entryUnread && <span className={`timeline-card-indicator absolute left-2 top-7 rounded-full ${hasReadAndUnreadMembers?'size-2 border border-primary bg-[linear-gradient(to_right,var(--primary)_50%,white_50%)]':'size-1.5 bg-primary'}`} aria-hidden="true" />}
                       <div className={`relative flex w-10 shrink-0 flex-col items-center reader-edge-avatar ${theme.rail?'self-stretch':''}`}>
                         <div className="relative self-start">
-                          {group.handle ? <button data-post-swipe-ignore type="button" className="relative z-10 self-start rounded-full bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看 ${group.authorName} 的全部帖子`} onClick={(event)=>{event.stopPropagation();openAuthor(header);}}><Avatar post={header} preferHighResolution /></button> : <Avatar post={header} preferHighResolution />}
-                          {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={header.id} unread={group.rootUnread} eligible={!!group.localPostId&&group.rootMatches} kind="聚合原帖" remaining={group.matchedUnreadCount} />}
+                          {group.handle ? <button data-post-swipe-ignore type="button" className="relative z-10 self-start rounded-full bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: group.authorName})}`} onClick={(event)=>{event.stopPropagation();openAuthor(header);}}><Avatar post={header} preferHighResolution /></button> : <Avatar post={header} preferHighResolution />}
+                          {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={header.id} unread={group.rootUnread} eligible={!!group.localPostId&&group.rootMatches} kind={t('聚合原帖')} remaining={group.matchedUnreadCount} />}
                         </div>
                         {theme.rail&&loaded.length>0&&<span className="mt-1.5 w-px flex-1 bg-border" aria-hidden="true" />}
                       </div>
@@ -4088,40 +4197,40 @@ export default function Home() {
                           {group.handle ? <button data-post-swipe-ignore type="button" className="relative z-10 flex min-w-0 items-center gap-2 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(event)=>{event.stopPropagation();openAuthor(header);}}><span className="truncate font-semibold">{group.authorName}</span><span className="truncate text-muted-foreground">{group.handle}</span></button> : <span className="truncate font-semibold">{group.authorName}</span>}
                           <span className="text-muted-foreground">·</span>
                           <span className="shrink-0 text-muted-foreground">{group.time}</span>
-                          {!theme.accordion&&!theme.countChips&&<span className="ml-auto shrink-0 text-xs text-muted-foreground">{group.matchedCount} 条跟帖</span>}
-                          {!theme.accordion&&<button data-post-swipe-ignore type="button" className="aggregate-inline-toggle" aria-label={`${membersOpen?'收起':'展开'} ${group.authorName} 的 ${group.matchedCount} 条跟帖`} aria-expanded={membersOpen} aria-controls={`aggregate-members-${group.xPostId}`} title={`${membersOpen?'收起':'展开'}跟帖`} onClick={(event)=>{event.stopPropagation();setCollapsedAggregateKeys((current)=>{const next=new Set(current);if(next.has(group.xPostId))next.delete(group.xPostId);else next.add(group.xPostId);return next;});}}><span className="aggregate-inline-toggle__face"><ChevronDown className="size-4" aria-hidden="true" /></span></button>}
+                          {!theme.accordion&&!theme.countChips&&<span className="ml-auto shrink-0 text-xs text-muted-foreground">{group.matchedCount} {t('条跟帖')}</span>}
+                          {!theme.accordion&&<button data-post-swipe-ignore type="button" className="aggregate-inline-toggle" aria-label={`${membersOpen?t('收起'):t('展开')} ${group.authorName} ${t('的')} ${group.matchedCount} ${t('条跟帖')}`} aria-expanded={membersOpen} aria-controls={`aggregate-members-${group.xPostId}`} title={`${membersOpen?t('收起'):t('展开')}${t('跟帖')}`} onClick={(event)=>{event.stopPropagation();setCollapsedAggregateKeys((current)=>{const next=new Set(current);if(next.has(group.xPostId))next.delete(group.xPostId);else next.add(group.xPostId);return next;});}}><span className="aggregate-inline-toggle__face"><ChevronDown className="size-4" aria-hidden="true" /></span></button>}
                         </div>
-                        {theme.countChips&&<div className="mt-1 flex flex-wrap items-center gap-1.5"><span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{group.matchedCount} 条跟帖</span></div>}
+                        {theme.countChips&&<div className="mt-1 flex flex-wrap items-center gap-1.5"><span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{group.matchedCount} {t('条跟帖')}</span></div>}
                         <AggregateRootBody text={translatedBody(header.text, header.translation, translationReplacesOriginal, showTranslations)} continuation={translationReplacesOriginal&&header.translationCursor&&continuationFor(header)} density={postDensity} className={translatedBodyClassName(header.translation, translationReplacesOriginal, showTranslations, `${theme.headerBody} text-post-foreground`, densityClasses.translation)} expanded={rootExpanded} hasExtraContent={header.contentTruncated} onToggle={()=>toggleExpandedBody(`agg:${group.xPostId}`)} />
-                        {rootExpanded&&header.contentTruncated&&<p className="mt-1 text-xs text-muted-foreground">原推正文已达到本地保存上限</p>}
+                        {rootExpanded&&header.contentTruncated&&<p className="mt-1 text-xs text-muted-foreground">{t('原推正文已达到本地保存上限')}</p>}
                         <MissingRepostAction post={header} onOpenReference={openReference} />
                         <PostLinks post={header} expanded={expandedLinkLists.has(header.id)} onToggle={()=>setExpandedLinkLists((current)=>{const next=new Set(current);if(next.has(header.id))next.delete(header.id);else next.add(header.id);return next;})} onOpenArticle={routePostLinkCard} />
                         <PostMedia post={header} alignWithAvatarOnMobile onOpen={(index)=>setImageViewer({post:header,index})} />
-                        {header.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><InlinePostText text={header.translation} />{header.translationCursor&&<div>{continuationFor(header)}</div>}</div>}
+                        {header.translation&&showTranslations&&!translationReplacesOriginal&&<div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(header.translationTarget || 'zh') })}</span><InlinePostText text={header.translation} />{header.translationCursor&&<div>{continuationFor(header)}</div>}</div>}
                         <div data-post-swipe-ignore className={`${densityClasses.footer} flex min-w-0 items-center gap-2`} onClick={(event)=>event.stopPropagation()}>
                           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
                             {postCategoryBadge(header)}
                             {group.rootMatches&&<RecommendationBadge isRecommended={header.isRecommended} topic={compact.inTopic}/>}
-                            {groupQualityScore!==undefined&&<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground" title={`组内最高质量分 ${groupQualityScore}/10`}><Sparkles className="size-3" />{groupQualityScore}</span>}
-                            <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={`来源 · ${group.sourceName}`}><XPlatformIcon className="size-3 shrink-0" /><span className="truncate">{group.sourceName}</span></span>
+                            {groupQualityScore!==undefined&&<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground" title={`${t('组内最高质量分')} ${groupQualityScore}/10`}><Sparkles className="size-3" />{groupQualityScore}</span>}
+                            <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={`${t('来源 ·')} ${group.sourceName}`}><XPlatformIcon className="size-3 shrink-0" /><span className="truncate">{group.sourceName}</span></span>
                           </div>
                           <div className="post-card-actions post-list-actions">
                             {group.localPostId?<>
-                              <button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-2 text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label="用 AI 解释原帖" title="AI" onClick={()=>openAiPost(header)}><Bot className="size-4" /></button>
+                              <button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-2 text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label={t('用 AI 解释原帖')} title="AI" onClick={()=>openAiPost(header)}><Bot className="size-4" /></button>
                               {renderTranslationButton(header, 'header')}
                               <FavoriteButton className="relative z-10 rounded-full p-2 hover:bg-background" favorite={header.favorite} kind={header.favoriteKind} pending={pendingActions.has(`favorite:${header.id}`)} onSelect={kind=>void toggleFavorite(header.id,kind!==null,kind??undefined)}/>
-                            </>:<button type="button" data-aggregate-root-fetch className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground disabled:cursor-wait disabled:opacity-60" aria-label={aggregateFetch?.paused?'查看原帖抓取进度':aggregateFetch?.status==='failed'?'重试抓取原帖':'抓取原帖'} title={aggregateFetch?.error||referenceFetchLabel(aggregateFetch?.status)} disabled={aggregateFetching} onClick={()=>void fetchAggregateRoot(group)}>{aggregateFetching?<LoaderCircle className="size-4 animate-spin" />:<RefreshCw className="size-4" />}<span>{aggregateFetch?.paused?'进度':aggregateFetch?.status==='failed'?'重试':'抓取'}</span></button>}
-                            <PostShareButton post={{ ...sharePostData(header), text: group.fetched ? header.text : group.text || group.summary }} list label="分享原帖" />
+                            </>:<button type="button" data-aggregate-root-fetch className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-2 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground disabled:cursor-wait disabled:opacity-60" aria-label={aggregateFetch?.paused?t('查看原帖抓取进度'):aggregateFetch?.status==='failed'?t('重试抓取原帖'):t('抓取原帖')} title={aggregateFetch?.error||referenceFetchLabel(aggregateFetch?.status)} disabled={aggregateFetching} onClick={()=>void fetchAggregateRoot(group)}>{aggregateFetching?<LoaderCircle className="size-4 animate-spin" />:<RefreshCw className="size-4" />}<span>{aggregateFetch?.paused?t('进度'):aggregateFetch?.status==='failed'?t('重试'):t('抓取')}</span></button>}
+                            <PostShareButton post={{ ...sharePostData(header), text: group.fetched ? header.text : group.text || group.summary }} list label={t('分享原帖')} />
                             <ListPostDetailButton onOpen={()=>openGroupDetail(group,header)} />
                           </div>
                         </div>
                       </div>
                     </div>
                   </article>
-                  {theme.accordion&&<button data-post-swipe-ignore type="button" className="flex w-full items-center justify-between border-t border-border/70 py-2.5 pl-[4.875rem] pr-6 text-sm text-muted-foreground transition hover:bg-muted/40 hover:text-foreground max-sm:pl-[4.375rem] max-sm:pr-4" aria-expanded={accordionOpen} aria-label={accordionOpen?'收起跟帖':'展开跟帖'} onClick={toggleAccordion}><span>{group.matchedCount} 条跟帖</span><ChevronDown className={`size-4 shrink-0 transition-transform ${accordionOpen?'rotate-180':''}`} /></button>}
+                  {theme.accordion&&<button data-post-swipe-ignore type="button" className="flex w-full items-center justify-between border-t border-border/70 py-2.5 pl-[4.875rem] pr-6 text-sm text-muted-foreground transition hover:bg-muted/40 hover:text-foreground max-sm:pl-[4.375rem] max-sm:pr-4" aria-expanded={accordionOpen} aria-label={accordionOpen?t('收起跟帖'):t('展开跟帖')} onClick={toggleAccordion}><span>{group.matchedCount} {t('条跟帖')}</span><ChevronDown className={`size-4 shrink-0 transition-transform ${accordionOpen?'rotate-180':''}`} /></button>}
                   <div id={`aggregate-members-${group.xPostId}`} hidden={!membersOpen} className={`aggregate-members ${theme.membersClass??''}`}>
-                  {(!members||members.loading)&&loaded.length===0&&<div className={`px-6 py-3 text-sm text-muted-foreground max-sm:px-4 ${theme.accordion?'pl-11 max-sm:pl-9':''}`}>正在加载跟帖…</div>}
-                  {members?.error&&<div className={`flex items-center gap-2 px-6 py-3 text-sm text-muted-foreground max-sm:px-4 ${theme.accordion?'pl-11 max-sm:pl-9':''}`}><span>{members.error}</span><Button variant="outline" size="sm" onClick={()=>members?.refreshRequired?setRefreshVersion(value=>value+1):void loadAggregateMembers(group.xPostId,members?.nextCursor)}>{members?.refreshRequired?'刷新列表':'重试'}</Button></div>}
+                  {(!members||members.loading)&&loaded.length===0&&<div className={`px-6 py-3 text-sm text-muted-foreground max-sm:px-4 ${theme.accordion?'pl-11 max-sm:pl-9':''}`}>{t('正在加载跟帖…')}</div>}
+                  {members?.error&&<div className={`flex items-center gap-2 px-6 py-3 text-sm text-muted-foreground max-sm:px-4 ${theme.accordion?'pl-11 max-sm:pl-9':''}`}><span>{members.error}</span><Button variant="outline" size="sm" onClick={()=>members?.refreshRequired?setRefreshVersion(value=>value+1):void loadAggregateMembers(group.xPostId,members?.nextCursor)}>{members?.refreshRequired?t('刷新列表'):t('重试')}</Button></div>}
                   {loaded.map((post, index)=>{
                     const parentKey=post.treeParentKey??group.xPostId;
                     const hideQuote=post.quote?.xPostId===parentKey;
@@ -4130,10 +4239,10 @@ export default function Home() {
                     const contextReadable=!compact.inTopic&&post.treeContextReadable===true;
                     const readable=memberAutoReadable(post,compact.inTopic);
                     const level=(post.treeDepth??0)+1;
-                    const levelLabel=level>2?`第 ${level} 层`:undefined;
+                    const levelLabel=level>2?t('第 {level} 层', { level }):undefined;
                     const savingRead=pendingActions.has(`read:${post.id}`);
                     const readIndicator=savingRead
-                      ? <LoaderCircle className="size-4 animate-spin text-primary max-sm:size-2" aria-label="保存已读状态"/>
+                      ? <LoaderCircle className="size-4 animate-spin text-primary max-sm:size-2" aria-label={t('保存已读状态')}/>
                       : post.unread && <span className="block size-1.5 rounded-full bg-primary"/>;
                     return <article key={post.id} data-topic-progress-post={compact.inTopic&&post.treeReadable!==false?post.id:undefined} data-post-id={readable?post.id:undefined} data-unread={readable&&post.unread?'true':'false'} data-swipe-context-post={contextReadable?post.id:undefined} data-aggregate-member="" data-tree-depth={post.treeDepth} data-tree-parent={post.treeParentKey} style={treeIndent(post.treeDepth)} className={theme.member} onClick={(event)=>toggleListPostBody(event,post.id)}>
                       {readIndicator&&<div className={`pointer-events-none absolute max-sm:hidden ${savingRead?'left-1 top-5':theme.shrinkMember?'left-2 top-5':'left-2 top-7'}`}>{readIndicator}</div>}
@@ -4142,11 +4251,11 @@ export default function Home() {
                           {theme.rail&&<span className={`absolute left-1/2 w-px -translate-x-1/2 bg-border ${lastMember?'top-0 h-3':'inset-y-0'}`} aria-hidden="true" />}
                           <div className={`relative z-10 self-start ${theme.rail?'mt-2.5 max-sm:mt-0.5':''}`}>
                             {readIndicator&&<div className="aggregate-member-read-indicator pointer-events-none absolute right-full top-1/2 mr-1 hidden -translate-y-1/2 max-sm:block">{readIndicator}</div>}
-                            <button data-post-swipe-ignore type="button" className="relative block rounded-full bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看 ${post.author} 的全部帖子${levelLabel?`，${levelLabel}`:''}`} title={levelLabel} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}>
+                            <button data-post-swipe-ignore type="button" className="relative block rounded-full bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: post.author})}${levelLabel?`，${levelLabel}`:''}`} title={levelLabel} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}>
                               <Avatar post={post} small={theme.smallMember} compact={theme.shrinkMember} preferHighResolution />
                               {levelLabel&&<span data-reply-level aria-hidden="true" className="pointer-events-none absolute -right-[3px] -bottom-px grid h-[17px] min-w-[17px] place-items-center rounded-[7px] border border-card bg-muted px-0.5 text-[11px] leading-none font-semibold text-primary tabular-nums">{level}</span>}
                             </button>
-                            {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={post.id} unread={post.unread} eligible={readable} kind={!compact.inTopic&&post.treeReadable===false?'上下文跟帖':'跟帖'} />}
+                            {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={post.id} unread={post.unread} eligible={readable} kind={!compact.inTopic&&post.treeReadable===false?t('上下文跟帖'):t('跟帖')} />}
                           </div>
                         </div>
                         <div className="min-w-0 flex-1">
@@ -4157,14 +4266,14 @@ export default function Home() {
                           {(!post.repost||isCommentedRepost(post))&&<PostLinks post={post} expanded={expandedLinkLists.has(post.id)} onToggle={() => setExpandedLinkLists((current) => { const next=new Set(current); if(next.has(post.id))next.delete(post.id);else next.add(post.id); return next; })} onOpenArticle={routePostLinkCard} />}
                           {!hideQuote&&<QuotePostCard showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={post} density={postDensity} onOpenReference={openReference} />}
                           {(!post.repost||isCommentedRepost(post))&&<PostMedia post={post} alignWithAvatarOnMobile onOpen={(index) => setImageViewer({ post, index })} />}
-                          {post.translation && showTranslations && !translationReplacesOriginal && <div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>}
+                          {post.translation && showTranslations && !translationReplacesOriginal && <div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(post.translationTarget || 'zh') })}</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>}
                           <div data-post-swipe-ignore className={`${densityClasses.footer} flex min-w-0 items-center gap-2`} onClick={(event)=>event.stopPropagation()}>
                             <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                              {autoReadFailures.has(post.id)&&!pendingActions.has(`read:${post.id}`)&&<button type="button" data-post-swipe-ignore className="relative z-10 shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" aria-label="自动已读失败，点击重试" onClick={(event)=>{event.stopPropagation();void confirmRead([post.id],true,true);}}>自动已读失败</button>}{postCategoryBadge(post)}<RecommendationBadge isRecommended={post.isRecommended} topic={compact.inTopic} />{post.qualityScore!==undefined?<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground"><Sparkles className="size-3" />{post.qualityScore}</span>:<span className="text-xs text-muted-foreground">未评分</span>}{!theme.quietMemberFooter&&<SourceAttribution source={post.source} youtube={isYouTubePost(post.xPostId)} podcast={!!post.podcast} />}
+                              {autoReadFailures.has(post.id)&&!pendingActions.has(`read:${post.id}`)&&<button type="button" data-post-swipe-ignore className="relative z-10 shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" aria-label={t('自动已读失败，点击重试')} onClick={(event)=>{event.stopPropagation();void confirmRead([post.id],true,true);}}>{t('自动已读失败')}</button>}{postCategoryBadge(post)}<RecommendationBadge isRecommended={post.isRecommended} topic={compact.inTopic} />{post.qualityScore!==undefined?<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground"><Sparkles className="size-3" />{post.qualityScore}</span>:<span className="text-xs text-muted-foreground">{t('未评分')}</span>}{!theme.quietMemberFooter&&<SourceAttribution source={post.source} youtube={isYouTubePost(post.xPostId)} podcast={!!post.podcast} />}
                             </div>
                             <div className="post-card-actions post-list-actions">
-                              {!isYouTubePost(post.xPostId)&&<button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-2 text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label="用 AI 解释" title="AI" onClick={() => openAiPost(post)}><Bot className="size-4" /></button>}
-                              {renderTranslationButton(post, 'member', hideQuote)}
+                              {!isYouTubePost(post.xPostId)&&<button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-2 text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label={t('用 AI 解释')} title="AI" onClick={() => openAiPost(post)}><Bot className="size-4" /></button>}
+                              {renderTranslationButton(post, 'member', hideQuote, hideReply)}
                               <FavoriteButton className="relative z-10 rounded-full p-2 hover:bg-background" favorite={post.favorite} kind={post.favoriteKind} pending={pendingActions.has(`favorite:${post.id}`)} onSelect={kind=>void toggleFavorite(post.id,kind!==null,kind??undefined)}/>
                               <PostShareButton post={sharePostData(post)} list />
                               <ListPostDetailButton onOpen={()=>openGroupDetail(group,post)} />
@@ -4174,25 +4283,25 @@ export default function Home() {
                       </div>
                     </article>;
                   })}
-                  {loaded.length===0&&<p className="px-6 py-4 text-sm text-muted-foreground">当前条件下无匹配跟帖</p>}
-                  {members?.nextCursor&&!members.error&&<div data-post-swipe-ignore className={`${theme.accordion?'pl-11 pr-6 max-sm:pl-9 max-sm:pr-4':'border-t border-border/70 px-6 max-sm:px-4'} py-3`}><Button variant="outline" size="sm" disabled={members.loading} onClick={()=>void loadAggregateMembers(group.xPostId,members.nextCursor)}>{members.loading?'正在加载…':`再加载最多 50 条跟帖`}</Button></div>}
+                  {loaded.length===0&&<p className="px-6 py-4 text-sm text-muted-foreground">{t('当前条件下无匹配跟帖')}</p>}
+                  {members?.nextCursor&&!members.error&&<div data-post-swipe-ignore className={`${theme.accordion?'pl-11 pr-6 max-sm:pl-9 max-sm:pr-4':'border-t border-border/70 px-6 max-sm:px-4'} py-3`}><Button variant="outline" size="sm" disabled={members.loading} onClick={()=>void loadAggregateMembers(group.xPostId,members.nextCursor)}>{members.loading?t('正在加载…'):t('再加载最多 50 条跟帖')}</Button></div>}
                   </div>
                 </SwipeableGroup>
               </div>;
             }
             const post=entry.post;
             const youtube=isYouTubePost(post.xPostId);
-            const postTranslation = post.translation && showTranslations && !translationReplacesOriginal && <div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">中文翻译：</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>;
+            const postTranslation = post.translation && showTranslations && !translationReplacesOriginal && <div className={`relative z-10 ${translationCardClasses} ${densityClasses.translation}`}><span className="font-medium">{t('{language}翻译：', { language: languageLabel(post.translationTarget || 'zh') })}</span><InlinePostText text={post.translation} />{post.translationCursor&&<div>{continuationFor(post)}</div>}</div>;
             return (
               <SwipeablePost pending={pendingActions.has(`read:${post.id}`)} key={post.id} post={post} removeOnRead={(onlyUnread||compact.inTopic)&&(post.unread||autoReadRetained.has(post.id))} swipeDisabled={Boolean(authorFilter)||xSearchVisible} progressRow={compact.inTopic} onAction={applyPostSwipe} onSelect={(item,event)=>toggleListPostBody(event,item.id)} className={`timeline-card-root group px-6 transition hover:bg-muted/55 max-sm:px-4 ${densityClasses.article}`}>
                 <div className="reader-video-row timeline-card-row flex gap-3.5">
-                  {pendingActions.has(`read:${post.id}`)?<LoaderCircle className="timeline-card-indicator absolute left-1 top-6 size-4 animate-spin text-primary" aria-label="保存已读状态"/>:post.unread&&<span className="timeline-card-indicator absolute left-2 top-7 size-1.5 rounded-full bg-primary"/>}
+                  {pendingActions.has(`read:${post.id}`)?<LoaderCircle className="timeline-card-indicator absolute left-1 top-6 size-4 animate-spin text-primary" aria-label={t('保存已读状态')}/>:post.unread&&<span className="timeline-card-indicator absolute left-2 top-7 size-1.5 rounded-full bg-primary"/>}
                   <div className="reader-edge-avatar relative z-10 self-start shrink-0">
-                    {youtube&&!post.youtubeChannelId?<Avatar post={post} preferHighResolution />:<button data-post-swipe-ignore type="button" className="relative block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看 ${post.author} 的全部帖子`} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}><Avatar post={post} preferHighResolution /></button>}
-                    {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={post.id} unread={post.unread} eligible kind="独立帖" />}
+                    {youtube&&!post.youtubeChannelId?<Avatar post={post} preferHighResolution />:<button data-post-swipe-ignore type="button" className="relative block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: post.author})}`} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}><Avatar post={post} preferHighResolution /></button>}
+                    {diagnostics && <ReadDiagnosticMark diagnostics={diagnostics} enabled={autoReadEnabled} postId={post.id} unread={post.unread} eligible kind={t('独立帖')} />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-sm">{youtube&&!post.youtubeChannelId?<span className="truncate font-semibold">{post.author}</span>:<button data-post-swipe-ignore type="button" className="relative z-10 flex min-w-0 items-center gap-2 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看 ${post.author} 的全部帖子`} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}><span className="truncate font-semibold">{post.author}</span><span className="truncate text-muted-foreground">{post.handle}</span></button>}<span className="text-muted-foreground">·</span><span className="shrink-0 text-muted-foreground">{post.time}</span>{onlyFavorites&&!authorFilter&&<><span className="text-muted-foreground">·</span><span className="shrink-0 text-muted-foreground">收藏 {post.favoriteTime||'时间未知'}</span></>}</div>
+                    <div className="flex items-center gap-2 text-sm">{youtube&&!post.youtubeChannelId?<span className="truncate font-semibold">{post.author}</span>:<button data-post-swipe-ignore type="button" className="relative z-10 flex min-w-0 items-center gap-2 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: post.author})}`} onClick={(event)=>{event.stopPropagation();openAuthor(post);}}><span className="truncate font-semibold">{post.author}</span><span className="truncate text-muted-foreground">{post.handle}</span></button>}<span className="text-muted-foreground">·</span><span className="shrink-0 text-muted-foreground">{post.time}</span>{onlyFavorites&&!authorFilter&&<><span className="text-muted-foreground">·</span><span className="shrink-0 text-muted-foreground">{t('收藏')} {post.favoriteTime||t('时间未知')}</span></>}</div>
                     <ReplyParentCard continuationFor={continuationFor} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={post} density={postDensity} onOpen={openReplyParent} onOpenImage={(parent,index)=>setImageViewer({post:parent,index})} onOpenArticle={routePostLinkCard}/>
                     {post.repost&&!isCommentedRepost(post)?<RepostPostCard continuation={translationReplacesOriginal&&post.translationCursor&&continuationFor(post)} post={post} translationReplacesOriginal={translationReplacesOriginal} showTranslations={showTranslations} density={postDensity} bodyPreview={{expanded:expandedPostBodies.has(post.id),onToggle:()=>toggleExpandedBody(post.id)}} onOpenReference={openReference} onOpenArticle={routePostLinkCard}/>:<CollapsiblePostBody text={translatedBody(post.text, post.translation, translationReplacesOriginal, showTranslations)} continuation={translationReplacesOriginal&&post.translationCursor&&continuationFor(post)} density={postDensity} className={translatedBodyClassName(post.translation, translationReplacesOriginal, showTranslations, `${densityClasses.body} text-post-foreground`, densityClasses.translation)} expanded={expandedPostBodies.has(post.id)} onToggle={()=>toggleExpandedBody(post.id)} />}
                     {youtube&&postTranslation}
@@ -4203,10 +4312,10 @@ export default function Home() {
                     {!youtube&&postTranslation}
                     <div data-post-swipe-ignore className={`${densityClasses.footer} flex min-w-0 items-center gap-2`} onClick={(event)=>event.stopPropagation()}>
                       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                        {autoReadFailures.has(post.id)&&!pendingActions.has(`read:${post.id}`)&&<button type="button" data-post-swipe-ignore className="relative z-10 shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" aria-label="自动已读失败，点击重试" onClick={(event)=>{event.stopPropagation();void confirmRead([post.id],true,true);}}>自动已读失败</button>}{postCategoryBadge(post)}{!compact.inTopic&&<RecommendationBadge isRecommended={post.isRecommended} />}{post.qualityScore!==undefined?<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground" title={youtube ? "YouTube 默认分 6/10" : `Luna 质量评分 ${post.qualityScore}/10`}>{youtube ? "默认" : <Sparkles className="size-3" />}{post.qualityScore}</span>:<span className="text-xs text-muted-foreground">未评分</span>}{compact.inTopic&&<RecommendationBadge isRecommended={post.isRecommended} topic/>}<SourceAttribution source={post.source} youtube={isYouTubePost(post.xPostId)} podcast={!!post.podcast} />
+                        {autoReadFailures.has(post.id)&&!pendingActions.has(`read:${post.id}`)&&<button type="button" data-post-swipe-ignore className="relative z-10 shrink-0 text-xs text-red-600 hover:underline dark:text-red-400" aria-label={t('自动已读失败，点击重试')} onClick={(event)=>{event.stopPropagation();void confirmRead([post.id],true,true);}}>{t('自动已读失败')}</button>}{postCategoryBadge(post)}{!compact.inTopic&&<RecommendationBadge isRecommended={post.isRecommended} />}{post.qualityScore!==undefined?<span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground" title={youtube ? t('YouTube 默认分 6/10') : `${t('Luna 质量评分')} ${post.qualityScore}/10`}>{youtube ? t('默认') : <Sparkles className="size-3" />}{post.qualityScore}</span>:<span className="text-xs text-muted-foreground">{t('未评分')}</span>}{compact.inTopic&&<RecommendationBadge isRecommended={post.isRecommended} topic/>}<SourceAttribution source={post.source} youtube={isYouTubePost(post.xPostId)} podcast={!!post.podcast} />
                       </div>
                       <div className="post-card-actions post-list-actions">
-                        {!isYouTubePost(post.xPostId)&&<button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label="用 AI 解释" title="AI" onClick={() => openAiPost(post)}><Bot className="size-4" /></button>}
+                        {!isYouTubePost(post.xPostId)&&<button type="button" className="relative z-10 inline-flex shrink-0 items-center rounded-full p-[0.35rem] text-muted-foreground transition hover:bg-background hover:text-foreground" aria-label={t('用 AI 解释')} title="AI" onClick={() => openAiPost(post)}><Bot className="size-4" /></button>}
                         {renderTranslationButton(post, 'list')}
                         <FavoriteButton className="relative z-10 rounded-full p-[0.35rem] hover:bg-background" favorite={post.favorite} kind={post.favoriteKind} pending={pendingActions.has(`favorite:${post.id}`)} onSelect={kind=>void toggleFavorite(post.id,kind!==null,kind??undefined)}/>
                         <PostShareButton post={sharePostData(post)} list compact />
@@ -4218,23 +4327,23 @@ export default function Home() {
               </SwipeablePost>
             );})}
             </MasonryTimeline>
-            {showingAggregates&&!postsError&&timelineUpdatesIdentity===currentListIdentity&&<div className="flex items-center justify-center gap-3 px-6 py-3 text-sm text-muted-foreground" role="status"><span>列表有更新，可以继续阅读</span><Button variant="outline" size="sm" onClick={()=>setRefreshVersion(value=>value+1)}>刷新查看</Button></div>}
+            {showingAggregates&&!postsError&&timelineUpdatesIdentity===currentListIdentity&&<div className="flex items-center justify-center gap-3 px-6 py-3 text-sm text-muted-foreground" role="status"><span>{t('列表有更新，可以继续阅读')}</span><Button variant="outline" size="sm" onClick={()=>setRefreshVersion(value=>value+1)}>{t('刷新查看')}</Button></div>}
             {emptyChannelError ? (
               <div role="status" className="grid min-h-80 place-items-center px-6 text-center font-semibold">{emptyChannelError}</div>
             ) : listEmpty && (
               collectorSetup?.firstSetup && !onlyFavorites && !searchOpen && !searchQuery && !authorFilter && !compact.inTopic ?
               <div className="mx-auto grid min-h-80 max-w-sm content-center justify-items-center gap-3 px-6 text-center">
                 <Check className="size-11 rounded-full bg-primary/10 p-2 text-primary" />
-                <h2 className="text-lg font-semibold">Server 已就绪</h2>
-                <p className="text-sm text-muted-foreground">到设置里添加第一个采集器。</p>
-                <Button onClick={openSettings} className="mt-3 w-full">前往设置</Button>
-              </div> : <div className="grid min-h-80 place-items-center px-6 text-center"><div>{searchQuery?<Search className="mx-auto size-8 text-muted-foreground" />:<Check className="mx-auto size-8 text-primary" />}<h2 className="mt-4 font-semibold">{compact.inTopic&&compact.recommendedOnly?(compact.selectedTopic?.unassessedUnreadCount?'本主题暂无推荐，部分帖子尚未评估':'本主题暂无推荐帖子'):searchQuery?'没有找到匹配内容':manualYouTube?(authorBlocked?'频道已暂停，恢复后可补抓视频':'还没有视频，点击右上角刷新按钮补抓'):authorFilter?'暂时没有该作者的帖子':'这里已经看完了'}</h2>{!authorFilter&&<p className="mt-1 text-sm text-muted-foreground">{compact.inTopic&&compact.recommendedOnly?'关闭推荐开关可查看全部未读帖子。':searchQuery?'可以换一个关键词，或调整当前筛选条件。':'调整筛选条件可以查看其他内容。'}</p>}</div></div>)}
-            {(showingAggregates&&!compact.inTopic)&&timelineSummaryStatus==='stale'&&<div className="flex items-center justify-center gap-2 px-6 py-2 text-sm text-muted-foreground" role="status"><span>统计暂不可用，不影响继续阅读</span><Button variant="outline" size="sm" onClick={()=>setTimelineSummaryRetry(value=>value+1)}>重试统计</Button></div>}
-            <div ref={loadMoreMarker} data-list-pagination-footer className="px-6 py-5 text-center text-sm text-muted-foreground" role="status">{postsError?<div className="flex flex-col items-center gap-2"><span>{postsError}</span><span>列表尚未加载完</span><Button variant="outline" size="sm" onClick={()=>postsRefreshRequired||!nextCursor?setRefreshVersion(value=>value+1):void loadMore()}>{postsRefreshRequired?'刷新列表':'重试'}</Button></div>:(loadingPosts?'正在加载…':showingAggregates?`已加载 ${entryOrder.length} 项 · ${nextCursor?'还有后续':'已到当前列表末尾'}${timelineSummaryStatus==='ready'?` · 当前未读 ${unreadTotal} 项`:timelineSummaryStatus==='loading'?' · 正在统计':''}`:
-              retainedCategoryCount ? `已加载 ${visiblePosts.length} 条 · 含暂留 ${retainedCategoryCount} 条${nextCursor?' · 还有后续':''}` :
-              nextCursor?`已加载 ${posts.length} / ${postTotal} 条`:(posts.length?`已加载全部 ${postTotal} 条`:''))}</div>
+                <h2 className="text-lg font-semibold">{t('Server 已就绪')}</h2>
+                <p className="text-sm text-muted-foreground">{t('到设置里添加第一个采集器。')}</p>
+                <Button onClick={openSettings} className="mt-3 w-full">{t('前往设置')}</Button>
+              </div> : <div className="grid min-h-80 place-items-center px-6 text-center"><div>{searchQuery?<Search className="mx-auto size-8 text-muted-foreground" />:<Check className="mx-auto size-8 text-primary" />}<h2 className="mt-4 font-semibold">{compact.inTopic&&compact.recommendedOnly?(compact.selectedTopic?.unassessedUnreadCount?t('本主题暂无推荐，部分帖子尚未评估'):t('本主题暂无推荐帖子')):searchQuery?t('没有找到匹配内容'):manualYouTube?(authorBlocked?t('频道已暂停，恢复后可补抓视频'):t('还没有视频，点击右上角刷新按钮补抓')):authorFilter?t('暂时没有该作者的帖子'):t('这里已经看完了')}</h2>{!authorFilter&&<p className="mt-1 text-sm text-muted-foreground">{compact.inTopic&&compact.recommendedOnly?t('关闭推荐开关可查看全部未读帖子。'):searchQuery?t('可以换一个关键词，或调整当前筛选条件。'):t('调整筛选条件可以查看其他内容。')}</p>}</div></div>)}
+            {(showingAggregates&&!compact.inTopic)&&timelineSummaryStatus==='stale'&&<div className="flex items-center justify-center gap-2 px-6 py-2 text-sm text-muted-foreground" role="status"><span>{t('统计暂不可用，不影响继续阅读')}</span><Button variant="outline" size="sm" onClick={()=>setTimelineSummaryRetry(value=>value+1)}>{t('重试统计')}</Button></div>}
+            <div ref={loadMoreMarker} data-list-pagination-footer className="px-6 py-5 text-center text-sm text-muted-foreground" role="status">{postsError?<div className="flex flex-col items-center gap-2"><span>{postsError}</span><span>{t('列表尚未加载完')}</span><Button variant="outline" size="sm" onClick={()=>postsRefreshRequired||!nextCursor?setRefreshVersion(value=>value+1):void loadMore()}>{postsRefreshRequired?t('刷新列表'):t('重试')}</Button></div>:(loadingPosts?(authorFilter&&pullRefreshing?null:t('正在加载…')):showingAggregates?`${t('已加载')} ${entryOrder.length} ${t('项 ·')} ${nextCursor?t('还有后续'):t('已到当前列表末尾')}${timelineSummaryStatus==='ready'?` ${t('· 当前未读')} ${unreadTotal} ${t('项')}`:timelineSummaryStatus==='loading'?' ' + t('· 正在统计'):''}`:
+              retainedCategoryCount ? `${t('已加载')} ${visiblePosts.length} ${t('条 · 含暂留')} ${retainedCategoryCount} ${t('条')}${nextCursor?' ' + t('· 还有后续'):''}` :
+              nextCursor?`${t('已加载')} ${posts.length} / ${postTotal} ${t('条')}`:(posts.length?`${t('已加载全部')} ${postTotal} ${t('条')}`:''))}</div>
             {authorFilter&&!manualYouTube&&(!podcastAuthorId||authorChannel?.manageable)&&!(authorChannel?.manageable&&authorBlocked)&&
-              <AuthorHistory key={currentListIdentity} author={authorFilter} channelId={podcastAuthorId ? null : authorChannelId} instances={collectors}
+              <AuthorHistory key={currentListIdentity} author={authorFilter} userId={authorId} channelId={podcastAuthorId ? null : authorChannelId} instances={collectors}
                 podcast={podcastAuthorId ? { pid: podcastAuthorId, instanceId: authorChannel?.collectorInstanceId } : undefined}
                 tail={!loadingPosts&&!nextCursor&&!postsError&&tailCursor&&loadedListIdentity===currentListIdentity?posts.at(-1):undefined}
                 choose={chooseCollector} disabled={authorRefreshPending||authorFetch.status==='submitting'}
@@ -4252,22 +4361,22 @@ export default function Home() {
 
       {detailPage&&<main data-post-detail-page className="mx-auto min-h-screen w-full max-w-[760px] border-x border-border bg-card">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card/95 px-4 backdrop-blur-sm">
-          <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="返回上一页" onClick={closeDetailPage}><ChevronLeft className="size-5" />返回</button>
-          <h1 className="text-base font-semibold">帖子详情</h1>
-          <ReaderNotice unit={(showingAggregates&&!compact.inTopic)?'项':'条'} error={readerNoticeError} onDismiss={dismissReaderNotice}/>
+          <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('返回上一页')} onClick={closeDetailPage}><ChevronLeft className="size-5" />{t('返回')}</button>
+          <h1 className="text-base font-semibold">{t('帖子详情')}</h1>
+          <ReaderNotice unit={(showingAggregates&&!compact.inTopic)?t('项'):t('条')} error={readerNoticeError} onDismiss={dismissReaderNotice}/>
         </header>
-        {postDetailContent||<div className="px-6 py-12 text-center text-sm text-muted-foreground" role="status">正在加载帖子…</div>}
+        {postDetailContent||<div className="px-6 py-12 text-center text-sm text-muted-foreground" role="status">{t('正在加载帖子…')}</div>}
       </main>}
 
-      <nav data-reader-mobile-nav className={detailPage?'hidden':'fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-border bg-card/95 px-2 pt-1 pb-[calc(.25rem+max(0px,env(safe-area-inset-bottom,0px)-9px))] backdrop-blur-xl md:hidden'} aria-label="移动端导航">
-        <button onClick={() => handleMobileNav('runs',()=>navigate('runs'))} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'runs' ? 'text-primary' : 'text-muted-foreground'}`}><History className="size-[18px]" />抓取记录</button>
-        <button onClick={handleTimelineTab} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'timeline'&&!onlyFavorites ? 'text-primary' : 'text-muted-foreground'}`}><Inbox className="size-[18px]" />时间线</button>
-        <button onClick={() => handleMobileNav('favorites',showFavorites)} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'timeline'&&onlyFavorites ? 'text-favorite' : 'text-muted-foreground'}`}><Bookmark className={`size-[18px] ${view==='timeline'&&onlyFavorites?'fill-current':''}`} />收藏</button>
-        <button onClick={openSettings} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'settings' ? 'text-primary' : 'text-muted-foreground'}`}><SettingsIcon count={pendingChannels}/>设置</button>
+      <nav data-reader-mobile-nav className={detailPage?'hidden':'fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-border bg-card/95 px-2 pt-1 pb-[calc(.25rem+max(0px,env(safe-area-inset-bottom,0px)-9px))] backdrop-blur-xl md:hidden'} aria-label={t('移动端导航')}>
+        <button onClick={() => handleMobileNav('runs',()=>navigate('runs'))} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'runs' ? 'text-primary' : 'text-muted-foreground'}`}><History className="size-[18px]" />{t('抓取记录')}</button>
+        <button onClick={handleTimelineTab} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'timeline'&&!onlyFavorites ? 'text-primary' : 'text-muted-foreground'}`}><Inbox className="size-[18px]" />{t('时间线')}</button>
+        <button onClick={() => handleMobileNav('favorites',showFavorites)} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'timeline'&&onlyFavorites ? 'text-favorite' : 'text-muted-foreground'}`}><Bookmark className={`size-[18px] ${view==='timeline'&&onlyFavorites?'fill-current':''}`} />{t('收藏')}</button>
+        <button onClick={openSettings} className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] leading-4 ${view === 'settings' ? 'text-primary' : 'text-muted-foreground'}`}><SettingsIcon count={pendingChannels}/>{t('设置')}</button>
       </nav>
 
-      {qualityPanelOpen&&view==='timeline'&&!selected&&!imageViewer&&<section ref={qualityPanel} className="fixed left-1/2 z-[80] w-[min(calc(100vw-1rem),22rem)] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-3xl border p-4 shadow-2xl backdrop-blur-xl" style={{top:qualityPanelTop,maxHeight:`calc(100dvh - ${qualityPanelTop+8}px)`,borderColor:`color-mix(in srgb, ${categoryAccent(category)} 30%, transparent)`,backgroundColor:`color-mix(in srgb, ${categoryAccent(category)} 8%, var(--card))`,boxShadow:`0 18px 45px color-mix(in srgb, ${categoryAccent(category)} 22%, transparent)`}} aria-label="质量分数浮动筛选">
-        <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold" style={{color:categoryAccent(category)}}>筛选质量分数</h2><p className="mt-0.5 text-xs" style={{color:categoryAccent(category)}}>{compactProgressView?'调整普通列表筛选，不影响当前合并':'拖动后立即刷新列表'}</p></div><button type="button" className="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium shadow-sm" style={{color:categoryAccent(category),backgroundColor:`color-mix(in srgb, ${categoryAccent(category)} 10%, var(--card))`}} onClick={()=>{setQualityRange([0,10]);setQualityPanelOpen(false);}}>取消筛选</button></div>
+      {qualityPanelOpen&&view==='timeline'&&!selected&&!imageViewer&&<section ref={qualityPanel} className="fixed left-1/2 z-[80] w-[min(calc(100vw-1rem),22rem)] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-3xl border p-4 shadow-2xl backdrop-blur-xl" style={{top:qualityPanelTop,maxHeight:`calc(100dvh - ${qualityPanelTop+8}px)`,borderColor:`color-mix(in srgb, ${categoryAccent(category)} 30%, transparent)`,backgroundColor:`color-mix(in srgb, ${categoryAccent(category)} 8%, var(--card))`,boxShadow:`0 18px 45px color-mix(in srgb, ${categoryAccent(category)} 22%, transparent)`}} aria-label={t('质量分数浮动筛选')}>
+        <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold" style={{color:categoryAccent(category)}}>{t('筛选质量分数')}</h2><p className="mt-0.5 text-xs" style={{color:categoryAccent(category)}}>{compactProgressView?t('调整普通列表筛选，不影响当前合并'):t('拖动后立即刷新列表')}</p></div><button type="button" className="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium shadow-sm" style={{color:categoryAccent(category),backgroundColor:`color-mix(in srgb, ${categoryAccent(category)} 10%, var(--card))`}} onClick={()=>{setQualityRange([0,10]);setQualityPanelOpen(false);}}>{t('取消筛选')}</button></div>
         <QualityHistogram counts={qualityCounts} range={qualityRange} accent={categoryAccent(category)} loading={qualityStatsLoading} unscored={qualityUnscored}/>
         <QualityRangeSlider value={qualityRange} accent={categoryAccent(category)} onChange={setQualityRange} />
       </section>}
@@ -4276,13 +4385,13 @@ export default function Home() {
         <SheetContent side="bottom" className="mx-auto w-full max-w-xl gap-0 rounded-t-3xl border-x border-border px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3" showCloseButton={false}>
           {aggregateReadConfirmation&&<>
             <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-muted-foreground/35" />
-            <SheetTitle>{aggregateReadConfirmation.prepared.scope.changed?'组内内容已有更新':'仍有跟帖尚未加载'}</SheetTitle>
-            {aggregateReadConfirmation.prepared.scope.changed&&<p className="mt-2 text-sm text-muted-foreground">成员范围已有变化，已重新读取本次范围，请确认后再标读。</p>}
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">当前已加载 {aggregateReadConfirmation.loadedCount} / {aggregateReadConfirmation.group.matchedCount} 条符合筛选条件的跟帖。是否将这批匹配跟帖{aggregateReadConfirmation.prepared.scope.rootId?'及符合条件的原帖':''}{aggregateReadConfirmation.visibleContextCount>0?`，连同已展开的 ${aggregateReadConfirmation.visibleContextCount} 条上级跟帖`:''}标为已读？本次范围已固定，新到跟帖不会加入。</p>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">点击“取消，继续加载”会直接获取剩余跟帖，再左滑即可标记已读。</p>
+            <SheetTitle>{aggregateReadConfirmation.prepared.scope.changed?t('组内内容已有更新'):t('仍有跟帖尚未加载')}</SheetTitle>
+            {aggregateReadConfirmation.prepared.scope.changed&&<p className="mt-2 text-sm text-muted-foreground">{t('成员范围已有变化，已重新读取本次范围，请确认后再标读。')}</p>}
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{t('当前已加载')} {aggregateReadConfirmation.loadedCount} / {aggregateReadConfirmation.group.matchedCount} {t('条符合筛选条件的跟帖。是否将这批匹配跟帖')}{aggregateReadConfirmation.prepared.scope.rootId?t('及符合条件的原帖'):''}{aggregateReadConfirmation.visibleContextCount>0?`${t('，连同已展开的')} ${aggregateReadConfirmation.visibleContextCount} ${t('条上级跟帖')}`:''}{t('标为已读？本次范围已固定，新到跟帖不会加入。')}</p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('点击“取消，继续加载”会直接获取剩余跟帖，再左滑即可标记已读。')}</p>
             <div className="mt-5 grid grid-cols-2 gap-3">
-              <Button variant="outline" onClick={()=>{const pending=aggregateReadConfirmation;setAggregateReadConfirmation(null);const cursor=membersByKeyRef.current[pending.group.xPostId]?.nextCursor;void loadAggregateMembers(pending.group.xPostId,cursor,!cursor);}}>取消，继续加载</Button>
-              <Button onClick={()=>{const pending=aggregateReadConfirmation;setAggregateReadConfirmation(null);applyGroupSwipe(pending.group,pending.isRead,pending.prepared);}}>当前范围标为已读</Button>
+              <Button variant="outline" onClick={()=>{const pending=aggregateReadConfirmation;setAggregateReadConfirmation(null);const cursor=membersByKeyRef.current[pending.group.xPostId]?.nextCursor;void loadAggregateMembers(pending.group.xPostId,cursor,!cursor);}}>{t('取消，继续加载')}</Button>
+              <Button onClick={()=>{const pending=aggregateReadConfirmation;setAggregateReadConfirmation(null);applyGroupSwipe(pending.group,pending.isRead,pending.prepared);}}>{t('当前范围标为已读')}</Button>
             </div>
           </>}
         </SheetContent>
@@ -4290,17 +4399,17 @@ export default function Home() {
 
       <Sheet open={Boolean(selected)&&!detailPage&&!sourceBrowserTarget&&!externalArticle&&!detailHeldForArticle} onOpenChangeComplete={(open)=>{completeDetailArticleHandoff(open);if(open)focusGroupDetail();}} onOpenChange={(open) => { if (!open && selected && !detailPage && !sourceBrowserTarget && !externalArticle && !detailHeldForArticle) closePost(); }}>
         <SheetContent ref={setDetailSurface} data-post-detail-overlay className={detailPresentation==='bottom'?'max-h-[92dvh] min-h-[65dvh] w-full max-w-[760px] overflow-y-auto rounded-t-3xl border-x border-border touch-pan-y md:mx-auto md:w-[calc(100%-2rem)] md:max-w-[874px]':'overflow-y-auto touch-pan-y data-[side=right]:w-full data-[side=right]:sm:max-w-[620px]'} side={detailPresentation==='bottom'?'bottom':'right'} showCloseButton={false}>
-          {detailPresentation==='bottom'&&<ReaderSheetHeader label="下滑关闭帖子详情" expandLabel="展开为详情页" onExpand={expandPostDetail}><ReaderNotice unit={(showingAggregates&&!compact.inTopic)?'项':'条'} error={readerNoticeError} onDismiss={dismissReaderNotice}/></ReaderSheetHeader>}
-          {detailPresentation!=='bottom'&&<div className="sticky top-0 z-30 h-0"><ReaderNotice unit={(showingAggregates&&!compact.inTopic)?'项':'条'} error={readerNoticeError} onDismiss={dismissReaderNotice}/></div>}
-          <SheetTitle className="sr-only">帖子详情</SheetTitle>
+          {detailPresentation==='bottom'&&<ReaderSheetHeader label={t('下滑关闭帖子详情')} expandLabel={t('展开为详情页')} onExpand={expandPostDetail}><ReaderNotice unit={(showingAggregates&&!compact.inTopic)?t('项'):t('条')} error={readerNoticeError} onDismiss={dismissReaderNotice}/></ReaderSheetHeader>}
+          {detailPresentation!=='bottom'&&<div className="sticky top-0 z-30 h-0"><ReaderNotice unit={(showingAggregates&&!compact.inTopic)?t('项'):t('条')} error={readerNoticeError} onDismiss={dismissReaderNotice}/></div>}
+          <SheetTitle className="sr-only">{t('帖子详情')}</SheetTitle>
           {postDetailContent}
           {selected && !detailPage && <>{overlay}{mini}</>}
         </SheetContent>
       </Sheet>
 
       <Dialog open={rawOpen} onOpenChange={setRawOpen}>
-        <DialogContent className="max-h-[85vh] max-w-3xl overflow-hidden"><DialogHeader><DialogTitle>原始数据</DialogTitle><DialogDescription>采集器保存的结构化记录，仅供本地排查。</DialogDescription></DialogHeader>
-          <pre className="max-h-[62vh] overflow-auto rounded-xl bg-muted p-4 text-xs leading-5 whitespace-pre-wrap break-all">{rawLoading ? '正在读取…' : JSON.stringify(rawData, null, 2)}</pre>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-hidden"><DialogHeader><DialogTitle>{t('原始数据')}</DialogTitle><DialogDescription>{t('采集器保存的结构化记录，仅供本地排查。')}</DialogDescription></DialogHeader>
+          <pre className="max-h-[62vh] overflow-auto rounded-xl bg-muted p-4 text-xs leading-5 whitespace-pre-wrap break-all">{rawLoading ? t('正在读取…') : JSON.stringify(rawData, null, 2)}</pre>
         </DialogContent>
       </Dialog>
       {(!selected || detailPage) && <>{overlay}{mini}</>}

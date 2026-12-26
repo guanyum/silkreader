@@ -49,7 +49,7 @@ export function enqueueYouTube(
     const anchor = db
       .prepare(
         `SELECT p.published_at AS time FROM posts p JOIN youtube_videos v ON v.post_id=p.id
-      LEFT JOIN youtube_subscriptions s ON s.source_id=p.first_source_id
+      LEFT JOIN youtube_sources s ON s.source_id=p.first_source_id
       WHERE p.id=? AND COALESCE(s.channel_id,s.identifier,v.channel_id)=?`,
       )
       .get(input.beforeId, channel)
@@ -97,7 +97,7 @@ export function enqueueYouTube(
 function paused(db: DatabaseSync, instanceId: number, channel: string) {
   return db
     .prepare(
-      `SELECT 1 FROM youtube_subscriptions y JOIN crawl_sources s ON s.id=y.source_id
+      `SELECT 1 FROM youtube_sources y JOIN crawl_sources s ON s.id=y.source_id
     WHERE s.collector_instance_id=? AND (y.channel_id=? OR (y.channel_id IS NULL AND y.identifier=?))
     AND s.deleted_at IS NULL AND s.enabled=0 AND (y.manual=1 OR y.from_account=1)`,
     )

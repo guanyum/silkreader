@@ -409,7 +409,11 @@ async function checkAccount({ oauth, server, youtube, store, logger, authorizeAc
       if (last && last.checked < now - 29 * day) store.put('account', null);
     }
   } else if (store.get('account')) store.put('account', null);
-  await server('account', { connected: Boolean(oauth) && !failed, failed, reauth, channelIds: Object.keys(members) });
+  await server('account', { connected: Boolean(oauth) && !failed, failed, reauth, channelIds: Object.keys(members),
+    ...(Object.keys(members).length ? { channelSince: Object.fromEntries(Object.entries(members)
+      .filter(([,member])=>Number.isFinite(member.enabled))
+      .map(([id,member])=>[id,new Date(member.enabled).toISOString()])) } : {}),
+  });
   return members;
 }
 
@@ -510,8 +514,11 @@ async function collectBatch(clients, clock, logger) {
           const item = byId.get(channelId);
           if (item && !item.snippet) return [];
           const avatarUrl = channelAvatarUrl(item);
-          if (source.avatarUrl === avatarUrl && avatarIsCurrent(source)) return [];
-          return [{ sourceId: source.id, revision: source.revision, channelId, avatarUrl }];
+          // An account sync can create a source before its first upload check.
+          const title = typeof item?.snippet?.title === 'string' ? item.snippet.title.trim() : '';
+          const missingName = !source.name || source.name === channelId;
+          if (source.avatarUrl === avatarUrl && avatarIsCurrent(source) && !(missingName && title)) return [];
+          return [{ sourceId: source.id, revision: source.revision, channelId, avatarUrl, ...(title ? { title } : {}) }];
         });
         if (avatars.length) {
           try {
@@ -546,13 +553,14 @@ async function collectBatch(clients, clock, logger) {
     const firstCheck = clients.initialCapture && queue.length === 0;
     // Preflight can discover account subscriptions minutes before the user
     // starts collection. Still stagger the other new channels over the first day.
-    if (!firstCheck && !source && !previous && (enabled >= now || clients.initialCapture)) {
+    const newAccount = !source || (!source.manual && !source.channelCheckedAt && !source.lastCheckAt);
+    if (!firstCheck && newAccount && !previous && (enabled >= now || clients.initialCapture)) {
       // Spread first-day reconciliation across 96 slots instead of a burst.
       const offset = Buffer.from(id.slice(2, 10), 'base64url').readUInt32BE() % 96;
       store.put(id, { ...state, count: channel.count, last: now, sweep: now - offset * intervalMs, touched: now });
       continue;
     }
-    if (firstCheck || changed || due || pending.size || !state.last || (!source?.channelCheckedAt && source)) {
+    if (firstCheck || changed || due || pending.size || !state.last || (!newAccount && !source.channelCheckedAt)) {
       queue.push({
         id,
         channel,
@@ -561,7 +569,7 @@ async function collectBatch(clients, clock, logger) {
         state,
         pending,
         due,
-        scan: firstCheck || changed || due || !state.last || (!!source && !source.channelCheckedAt),
+        scan: firstCheck || changed || due || !state.last || (!newAccount && !source.channelCheckedAt),
       });
     }
   }

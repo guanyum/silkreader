@@ -10,6 +10,8 @@
 }
 
 :root {
+  --font-geist-sans: system-ui, -apple-system, BlinkMacSystemFont;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --background: oklch(.978 .006 250); --foreground: oklch(.22 .025 255); --card: oklch(.997 .002 250); --card-foreground: oklch(.22 .025 255); --popover: oklch(.997 .002 250); --popover-foreground: oklch(.22 .025 255); --primary: oklch(.57 .19 253); --primary-foreground: oklch(.99 0 0); --secondary: oklch(.945 .012 250); --secondary-foreground: oklch(.3 .025 255); --muted: oklch(.958 .008 250); --muted-foreground: oklch(.53 .025 255); --accent: oklch(.935 .02 250); --accent-foreground: oklch(.25 .03 255); --destructive: oklch(.59 .22 26); --border: oklch(.9 .012 250); --input: oklch(.9 .012 250); --ring: oklch(.57 .19 253); --sidebar: oklch(.962 .012 250); --sidebar-foreground: oklch(.25 .025 255); --sidebar-accent: oklch(.925 .025 250); --sidebar-border: oklch(.88 .016 250); --rail: oklch(.955 .01 250); --avatar: oklch(.89 .05 250); --avatar-foreground: oklch(.37 .09 250); --post-foreground: oklch(.28 .018 255); --category: oklch(.7 .17 55); --category-muted: oklch(.94 .045 60); --category-foreground: oklch(.48 .13 48); --favorite: var(--primary); --success: oklch(.57 .14 155); --ai-muted: oklch(.96 .025 265); --ai-border: oklch(.88 .05 265); --ai-foreground: oklch(.48 .15 265); --radius: .65rem;
 }
 
@@ -79,7 +81,9 @@
     padding-inline: 8px;
     column-gap: 4px;
     #author-default-category {
-      max-width: clamp(60px, calc(100vw - 18rem), 7rem);
+      /* Leave room for two Chinese glyphs, including fractional font metrics. */
+      min-width: 62px;
+      max-width: clamp(62px, calc(100vw - 18rem), 7rem);
       padding-inline: 6px;
       gap: 2px;
     }
@@ -270,4 +274,20 @@
     max-width: var(--timeline-gutter);
     max-height: var(--timeline-gutter);
   }
+}
+
+/* Let each row use the full popover width for longer platform and media names. */
+html:not(:lang(zh)) .filter-options {
+  grid-template-columns: minmax(0, 1fr);
+}
+html:not(:lang(zh)) .filter-options > div {
+  display: flex;
+  flex-wrap: wrap;
+}
+html:not(:lang(zh)) .filter-options button {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: 0.25rem;
 }

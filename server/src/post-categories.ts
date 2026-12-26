@@ -23,8 +23,8 @@ export function sourceFallback(category: unknown, labels: readonly string[] = co
 export function podcastFallback(postKey: string, labels: readonly string[]) {
   const eid = podcastIdFromKey(postKey);
   if (!eid) return null;
-  const source = db.prepare(`SELECT s.category FROM podcast_episodes e
-    JOIN crawl_sources s ON s.id=e.source_id WHERE e.eid=?`).get(eid);
+  const source = db.prepare(`SELECT u.category FROM podcast_episodes e
+    JOIN crawl_sources s ON s.id=e.source_id JOIN subscriptions u ON u.id=s.subscription_id WHERE e.eid=?`).get(eid);
   return sourceFallback(source?.category, labels);
 }
 
@@ -66,9 +66,20 @@ export function savePostCategories(input: Record<string, unknown>) {
     const to = renames.get(from);
     if (to) db.prepare('UPDATE posts SET category=?,updated_at=? WHERE category=?').run(to,stamp,from);
     // An empty default is the existing unassigned state. Only a rename rewrites posts.
-    updateSource.run(to ?? '', stamp, from);
+    updateSource.run(to ?? null, stamp, from);
+    db.prepare('UPDATE subscriptions SET category=?,updated_at=? WHERE category=?').run(to??null,stamp,from);
   }
   db.prepare(`INSERT INTO app_settings(key,value_json,updated_at) VALUES('post_categories',?,?)
     ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`).run(JSON.stringify({labels}),stamp);
   return {status:200 as const,categories:labels};
+}
+
+export function postFallback(postKey:string,labels:readonly string[]) {
+  const podcast=podcastFallback(postKey,labels)
+  if(podcast)return podcast
+  const row=db.prepare(`SELECT s.category AS source,u.category AS author FROM posts p
+    LEFT JOIN crawl_sources s ON s.id=p.first_source_id AND s.kind IN ('following','list')
+    LEFT JOIN subscriptions u ON u.platform='x' AND u.external_id=p.x_author_id
+    WHERE p.platform='x' AND p.x_post_id=?`).get(postKey)
+  return row ? sourceFallback(labels.includes(String(row.source)) ? row.source : row.author,labels) : null
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ExternalLink, LoaderCircle } from 'lucide-react';
 import { isHttpUrl, isMobileSourceViewport, shouldOpenSourceSheet, sourceBrowserHost, xEmbedTarget, type XEmbedTarget } from '@/lib/source-browser';
@@ -39,10 +40,10 @@ async function renderXEmbed(container: HTMLDivElement, url: string, target: XEmb
 }
 
 function embedFailureMessage(failure: XEmbedFailure | null) {
-  if (failure === 'script-load' || failure === 'script-timeout') return 'X 嵌入脚本未能加载，可重试或点右上角跳转。';
-  if (failure === 'content-timeout') return 'X 暂时未能返回嵌入内容。可以重试，或点右上角跳转到 X。';
-  if (failure === 'unsupported-url') return '这个 X 链接不支持嵌入，请点右上角跳转。';
-  return 'X 官方嵌入内容暂时无法加载，可重试或点右上角跳转。';
+  if (failure === 'script-load' || failure === 'script-timeout') return t('X 嵌入脚本未能加载，可重试或点右上角跳转。');
+  if (failure === 'content-timeout') return t('X 暂时未能返回嵌入内容。可以重试，或点右上角跳转到 X。');
+  if (failure === 'unsupported-url') return t('这个 X 链接不支持嵌入，请点右上角跳转。');
+  return t('X 官方嵌入内容暂时无法加载，可重试或点右上角跳转。');
 }
 
 export function SourceLink({ href, className, children, onOpen, 'aria-label': ariaLabel, title }: { href: string; className?: string; children: ReactNode; onOpen: (url: string) => void; 'aria-label'?: string; title?: string }) {
@@ -199,12 +200,12 @@ export function SourceBrowser({ url, article, stacked = false, onClose }: { url:
   if (!displayUrl || !isHttpUrl(displayUrl)) return null;
   const host = sourceBrowserHost(displayUrl);
 
-  return <div data-source-browser-state={sheetOpen ? 'open' : 'closed'} className="fixed inset-0 z-[90] md:hidden" role="dialog" aria-modal="true" aria-label="源页面">
-    <button ref={backdropRef} type="button" className={`absolute inset-0 bg-black/10 backdrop-blur-xs transition-opacity duration-[220ms] ease-out motion-reduce:transition-none ${sheetOpen ? 'opacity-100' : 'opacity-0'}`} aria-label="关闭源页面" onClick={onClose} />
+  return <div data-source-browser-state={sheetOpen ? 'open' : 'closed'} className="fixed inset-0 z-[90] md:hidden" role="dialog" aria-modal="true" aria-label={t('源页面')}>
+    <button ref={backdropRef} type="button" className={`absolute inset-0 bg-black/10 backdrop-blur-xs transition-opacity duration-[220ms] ease-out motion-reduce:transition-none ${sheetOpen ? 'opacity-100' : 'opacity-0'}`} aria-label={t('关闭源页面')} onClick={onClose} />
     <section ref={sheetRef} data-source-browser data-source-browser-scroll={displayArticle ? '' : undefined} className={`absolute inset-x-0 bottom-0 mx-auto w-full max-w-[760px] ${displayArticle?'block min-h-[65dvh] max-h-[92dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]':'flex h-[92dvh] flex-col overflow-hidden'} transform-gpu rounded-t-3xl border-x border-t border-border bg-popover text-popover-foreground shadow-lg transition-transform duration-[220ms] ease-out motion-reduce:transition-none ${sheetOpen ? 'translate-y-0' : 'translate-y-full'}`}>
-      <header data-source-browser-drag-handle className={`relative z-10 flex h-10 shrink-0 touch-none items-center justify-center bg-popover/95 backdrop-blur-sm ${displayArticle?'sticky top-0':''}`} aria-label="下滑关闭源页面">
+      <header data-source-browser-drag-handle className={`relative z-10 flex h-10 shrink-0 touch-none items-center justify-center bg-popover/95 backdrop-blur-sm ${displayArticle?'sticky top-0':''}`} aria-label={t('下滑关闭源页面')}>
         <span className="h-1.5 w-12 rounded-full bg-muted-foreground/35" />
-        <a href={displayUrl} referrerPolicy="no-referrer" data-source-browser-jump className="absolute right-3 top-1 inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-sm font-medium text-primary transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="跳转到浏览器" title="跳转到浏览器" onClick={onClose}><ExternalLink className="size-4" />跳转</a>
+        <a href={displayUrl} referrerPolicy="no-referrer" data-source-browser-jump className="absolute right-3 top-1 inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-sm font-medium text-primary transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t('跳转到浏览器')} title={t('跳转到浏览器')} onClick={onClose}><ExternalLink className="size-4" />{t('跳转')}</a>
       </header>
       {displayArticle
           ? <article className="mx-auto w-full max-w-2xl px-6 pb-6 pt-4">
@@ -218,17 +219,17 @@ export function SourceBrowser({ url, article, stacked = false, onClose }: { url:
                 </div>
               </div>
               <div className="mt-5 rounded-xl border border-border bg-muted/45 px-3 py-2.5 text-sm leading-6 text-muted-foreground">
-                X 不允许第三方页面直接内嵌文章，这里展示已抓取的文章预览；可点右上角“跳转”查看全文。
+                {t('X 不允许第三方页面直接内嵌文章，这里展示已抓取的文章预览；可点右上角“跳转”查看全文。')}
               </div>
             </article>
           : <div className="relative min-h-0 flex-1 bg-card">{xTarget
           ? <div data-source-browser-scroll className="size-full overflow-y-auto bg-card px-3 py-4"><div ref={xEmbedContainer} className="mx-auto min-h-full w-full max-w-[550px]" /></div>
-          : <iframe key={displayUrl} src={displayUrl} title={host || '源页面'} className="size-full border-0 bg-background" referrerPolicy="no-referrer" onLoad={() => setFrameState('ready')} />}
+          : <iframe key={displayUrl} src={displayUrl} title={host || t('源页面')} className="size-full border-0 bg-background" referrerPolicy="no-referrer" onLoad={() => setFrameState('ready')} />}
         {frameState !== 'ready' && <div className={`absolute inset-0 grid place-items-center px-8 text-center ${frameState === 'blocked' ? 'bg-background' : 'pointer-events-none bg-background/80'}`} role="status" data-x-embed-error={embedFailure ?? undefined}>
           <div className="max-w-xs">
             {(frameState === 'loading' || frameState === 'slow') && <LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-muted-foreground" />}
-            <p className="text-sm text-muted-foreground">{frameState === 'slow' ? 'X 加载较慢，仍在等待；也可以重试或点右上角跳转。' : frameState === 'loading' ? (xTarget ? '正在加载 X 官方嵌入内容…' : '正在打开源页面…') : (xTarget ? embedFailureMessage(embedFailure) : '该页面不允许内嵌预览，请点右上角跳转到浏览器。')}</p>
-            {xTarget && (frameState === 'slow' || frameState === 'blocked') && <button type="button" className="pointer-events-auto mt-3 rounded-full border border-border px-4 py-2 text-sm text-primary" onClick={() => setEmbedAttempt((attempt) => attempt + 1)}>重试</button>}
+            <p className="text-sm text-muted-foreground">{frameState === 'slow' ? t('X 加载较慢，仍在等待；也可以重试或点右上角跳转。') : frameState === 'loading' ? (xTarget ? t('正在加载 X 官方嵌入内容…') : t('正在打开源页面…')) : (xTarget ? embedFailureMessage(embedFailure) : t('该页面不允许内嵌预览，请点右上角跳转到浏览器。'))}</p>
+            {xTarget && (frameState === 'slow' || frameState === 'blocked') && <button type="button" className="pointer-events-auto mt-3 rounded-full border border-border px-4 py-2 text-sm text-primary" onClick={() => setEmbedAttempt((attempt) => attempt + 1)}>{t('重试')}</button>}
           </div>
         </div>}</div>}
     </section>

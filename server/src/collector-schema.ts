@@ -45,7 +45,7 @@ export function installCollectorSchema(db: DatabaseSync) {
   }
   add('crawl_sources', 'enabled_at', 'TEXT')
   add('crawl_sources', 'source_version', 'INTEGER NOT NULL DEFAULT 1')
-  add('crawl_sources', 'x_user_id', 'TEXT')
+  add('collector_instances', 'x_cooldown_status', 'INTEGER CHECK(x_cooldown_status IN (402,429))')
   add('collector_instances', 'x_cooldown_until', 'INTEGER')
   add('collector_instances', 'x_reauth_required', 'INTEGER NOT NULL DEFAULT 0')
   add('crawl_progress', 'checked_at', 'TEXT')

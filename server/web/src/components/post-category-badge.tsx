@@ -1,3 +1,4 @@
+import { categoryLabel, t } from '../i18n.ts';
 import { useRef, useState, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { categoryAccent } from './mobile-category-filter';
@@ -15,11 +16,12 @@ export function PostCategoryBadge({ value, choices, saving, onChange }: Props) {
   const anchor = useRef<HTMLButtonElement>(null);
   const firstTap = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
-  if (!choices.length) return <span className={badge}>{value}</span>;
+  const display = categoryLabel(value);
+  if (!choices.length) return <span className={badge}>{display}</span>;
   return <>
     <button type="button" ref={anchor} data-post-swipe-ignore data-post-category
       className={badge + ' relative z-10 max-w-full touch-manipulation truncate select-none'}
-      aria-label={`分类：${value}，双击修改`} aria-expanded={open} aria-busy={saving} disabled={saving}
+      aria-label={`${t('分类：')}${display}${t('，双击修改')}`} aria-expanded={open} aria-busy={saving} disabled={saving}
       onClick={event => {
         event.stopPropagation();
         const time = performance.now();
@@ -29,7 +31,7 @@ export function PostCategoryBadge({ value, choices, saving, onChange }: Props) {
         } else firstTap.current = time;
       }}
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); }}
-    >{value}</button>
+    >{display}</button>
     {open && <CategoryStrip anchor={anchor} choices={choices} value={value}
       close={() => setOpen(false)} onChange={onChange} />}
   </>;
@@ -43,7 +45,7 @@ function CategoryStrip({ anchor, value, choices, close, onChange }: Omit<Props, 
   const pointer = useRef<{ id: number; touchId?: number } | null>(null);
   const committed = useRef(false);
   const selected = useRef<HTMLButtonElement>(null);
-  const longest = Math.max(...choices.map(label => Array.from(label).length));
+  const longest = Math.max(...choices.map(label => Array.from(categoryLabel(label)).length));
   const compact = choices.length <= 7 && longest <= 4;
   const focusLabel = choices.includes(value) ? value : choices[0];
   const minimum = Math.min(148, Math.max(44, longest * 13 + 6));
@@ -83,7 +85,7 @@ function CategoryStrip({ anchor, value, choices, close, onChange }: Omit<Props, 
     <Popover.Portal>
       <Popover.Positioner anchor={anchor} side="top" sideOffset={11} collisionPadding={5}
         positionMethod="fixed" className="isolate z-[110]">
-        <Popover.Popup data-post-swipe-ignore data-post-category-strip aria-label="选择帖子分类"
+        <Popover.Popup data-post-swipe-ignore data-post-category-strip aria-label={t('选择帖子分类')}
           initialFocus={selected} finalFocus={anchor}
           className="relative w-[min(380px,calc(100vw-12px))] rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg"
           onClick={event => event.stopPropagation()}>
@@ -118,6 +120,7 @@ function CategoryStrip({ anchor, value, choices, close, onChange }: Omit<Props, 
             }}>
             {choices.map(name => {
               const color = categoryAccent(name);
+              const label = categoryLabel(name);
               const current = name === value;
               return <button key={name} ref={name === focusLabel ? selected : undefined}
                 type="button" data-category-choice={name} aria-pressed={current}
@@ -126,7 +129,7 @@ function CategoryStrip({ anchor, value, choices, close, onChange }: Omit<Props, 
                 style={{color: current || hot === name ? color : undefined, fontWeight: current || hot === name ? 650 : 500,
                   backgroundColor: hot === name ? `color-mix(in srgb, ${color} 10%, transparent)` : undefined}}>
                 <span className="size-[9px] shrink-0 rounded-full" style={{backgroundColor:color}}/>
-                <span className={`max-w-full [overflow-wrap:anywhere] ${compact && Array.from(name).length === 4 ? 'text-xs' : ''}`}>{name}</span>
+                <span className={`max-w-full [overflow-wrap:anywhere] ${compact && Array.from(label).length === 4 ? 'text-xs' : ''}`}>{label}</span>
                 {current && <span className="absolute bottom-0.5 h-[3px] w-[18px] rounded-full bg-current"/>}
               </button>;
             })}

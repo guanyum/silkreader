@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle, RotateCcw } from 'lucide-react';
 import { createPreferredStream } from '../lib/video-quality';
@@ -425,7 +426,7 @@ export function ClipPlayer({ clip, session, playback, xVideoQuality = 'default',
       };
       const existing = embedded.current;
       const frame = existing?.frame ?? document.createElement('iframe');
-      frame.title = clip.post.text || 'YouTube 视频';
+      frame.title = clip.post.text || t('YouTube 视频');
       frame.onerror = fail;
       if (existing) {
         existing.sink.events = events;
@@ -557,17 +558,17 @@ export function ClipPlayer({ clip, session, playback, xVideoQuality = 'default',
   const shape = portrait ? 'portrait' : !clip.youtube ? 'native' : clip.short === 'square' ? 'square' : 'wide';
   const stage = <div className="silk-film-stage" data-shape={shape}>
     {phase !== 'show' && clip.poster && <img className="silk-film-standby" src={clip.poster} alt="" draggable={false}/>}
-    {phase === 'opening' && !slow && !blocked && <div className="silk-film-loading" role="status" aria-label="视频加载中"><LoaderCircle className="size-7 animate-spin"/></div>}
+    {phase === 'opening' && !slow && !blocked && <div className="silk-film-loading" role="status" aria-label={t('视频加载中')}><LoaderCircle className="size-7 animate-spin"/></div>}
     <div ref={host} className="silk-film" inert={phase!=='show'} data-loading={phase!=='show'} />
     {phase === 'external' ? <div className="silk-film-error">
-      <p>此视频不允许嵌入播放</p>
-      <a href={clip.external} target="_blank" rel="noopener noreferrer">在 YouTube 播放</a>
+      <p>{t('此视频不允许嵌入播放')}</p>
+      <a href={clip.external} target="_blank" rel="noopener noreferrer">{t('在 YouTube 播放')}</a>
     </div> : (phase === 'failed' || phase === 'hls-failed' || slow || blocked) && <div className="silk-film-error" data-hls={phase === 'hls-failed' || undefined}>
-      <p>{blocked ? '需要手动播放' : slow ? '视频仍在加载' : phase === 'hls-failed' ? '视频加载失败' : '视频暂时无法播放'}</p>
-      <div>{blocked ? <button type="button" onClick={()=>resume.current?.()}>点击播放</button> :
-        <button type="button" onClick={()=>retry('retry')}><RotateCcw size={15}/>重试</button>}
-        {phase === 'hls-failed' && <button type="button" onClick={()=>retry('mp4')}>使用 MP4 播放</button>}
-        <a href={clip.external} target="_blank" rel="noreferrer">打开原站</a></div>
+      <p>{blocked ? t('需要手动播放') : slow ? t('视频仍在加载') : phase === 'hls-failed' ? t('视频加载失败') : t('视频暂时无法播放')}</p>
+      <div>{blocked ? <button type="button" onClick={()=>resume.current?.()}>{t('点击播放')}</button> :
+        <button type="button" onClick={()=>retry('retry')}><RotateCcw size={15}/>{t('重试')}</button>}
+        {phase === 'hls-failed' && <button type="button" onClick={()=>retry('mp4')}>{t('使用 MP4 播放')}</button>}
+        <a href={clip.external} target="_blank" rel="noreferrer">{t('打开原站')}</a></div>
     </div>}
   </div>;
   return <>{stage}{children?.(badge)}</>;

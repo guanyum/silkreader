@@ -1,3 +1,4 @@
+import { languageSettings, t } from '../i18n.ts'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -52,7 +53,7 @@ async function modelRequest<T>(body?: object, setup = false): Promise<T> {
       : {}),
   })
   const result = await response.json()
-  if (!response.ok) throw Error(result.error || '无法更新模型设置')
+  if (!response.ok) throw Error(result.error || t('无法更新模型设置'))
   return result
 }
 
@@ -131,6 +132,7 @@ export function ModelEditor(props: EditorProps) {
       }
       const input = {
         action: setup ? 'verify' : 'saveModel',
+        ...(setup && { languages: languageSettings() }),
         previousKey,
         revision: view.revision,
         selection: draft,
@@ -142,7 +144,7 @@ export function ModelEditor(props: EditorProps) {
       }
       setSecret('')
       if (props.setup) props.finish(await modelRequest<SetupStatus>(input, true))
-      else props.finish(await modelRequest<ModelSettingsView>(input), original ? '模型已更新' : '模型已添加')
+      else props.finish(await modelRequest<ModelSettingsView>(input), original ? t('模型已更新') : t('模型已添加'))
     } catch (cause) {
       // An empty field normally reuses the saved key. A failed replacement must never do so implicitly.
       if (deepseek && secret.trim()) setRetryKey(true)
@@ -151,7 +153,7 @@ export function ModelEditor(props: EditorProps) {
         setBinding(undefined)
       }
       setError(
-        cause instanceof Error && cause.name === 'Error' ? cause.message : '未收到服务响应，请检查网络后重试',
+        cause instanceof Error && cause.name === 'Error' ? cause.message : t('未收到服务响应，请检查网络后重试'),
       )
     } finally {
       setBusy(false)
@@ -175,34 +177,34 @@ export function ModelEditor(props: EditorProps) {
         <header className="sticky top-0 z-10 grid min-h-14 grid-cols-[5.5rem_1fr_5.5rem] items-center border-b bg-card px-2">
           <button className="flex items-center text-sm font-semibold text-primary" disabled={busy} onClick={props.back}>
             <ArrowLeft className="mr-1 size-4" />
-            返回
+            {t('返回')}
           </button>
-          <h2 className="settings-page-title text-center">{original ? '编辑模型' : '添加模型'}</h2>
+          <h2 className="settings-page-title text-center">{original ? t('编辑模型') : t('添加模型')}</h2>
           <button
             className="min-h-11 text-sm font-semibold text-primary disabled:opacity-45"
             disabled={disabled}
             onClick={() => void request()}
           >
-            {busy ? '处理中' : '验证并保存'}
+            {busy ? t('处理中') : t('验证并保存')}
           </button>
         </header>
       )}
       <fieldset disabled={busy} className={'min-w-0 space-y-5 ' + (setup ? '' : 'settings-gutter pt-5')}>
         <div>
-          <p className={caption}>使用服务</p>
+          <p className={caption}>{t('使用服务')}</p>
           <div className={group}>
             {original ? (
-              <p className="px-4 py-3 text-sm">{services[draft.provider].label}</p>
+              <p className="px-4 py-3 text-sm">{t(services[draft.provider].label)}</p>
             ) : (
               (Object.keys(services) as Service[]).map((key) =>
-                choice(draft.provider === key, services[key].label, key),
+                choice(draft.provider === key, t(services[key].label), key),
               )
             )}
           </div>
         </div>
         <div>
           <label htmlFor="model-id" className={caption + ' block'}>
-            模型 ID
+            {t('模型 ID')}
           </label>
           <input
             id="model-id"
@@ -221,19 +223,19 @@ export function ModelEditor(props: EditorProps) {
           />
           <p className={note}>
             {!validSelection(draft)
-              ? '请填写有效的模型 ID，思考强度请在下方选择。'
+              ? t('请填写有效的模型 ID，思考强度请在下方选择。')
               : mappedVersion
-                ? '当前官方映射为 ' + mappedVersion + '。实际版本可能随官方更新。'
+                ? t('当前官方映射为') + ' ' + mappedVersion + t('。实际版本可能随官方更新。')
                 : !deepseek && draft.model === services.chatgpt.model
                   ? modelName(draft.model)
-                  : '保存时验证自定义模型。'}
+                  : t('保存时验证自定义模型。')}
           </p>
         </div>
         <div>
-          <p className={caption}>思考强度</p>
+          <p className={caption}>{t('思考强度')}</p>
           {!deepseek ? (
             <p className={group + ' px-4 py-3 text-sm'}>
-              Low<span className="ml-3 text-xs text-muted-foreground">沿用 ChatGPT 订阅设置</span>
+              Low<span className="ml-3 text-xs text-muted-foreground">{t('沿用 ChatGPT 订阅设置')}</span>
             </p>
           ) : (
             <div className="flex rounded-xl bg-muted p-1">
@@ -251,7 +253,7 @@ export function ModelEditor(props: EditorProps) {
                     setError('')
                   }}
                 >
-                  {labels[e]}
+                  {t(labels[e])}
                 </button>
               ))}
             </div>
@@ -273,10 +275,10 @@ export function ModelEditor(props: EditorProps) {
               required={needsSecret}
               placeholder={
                 retryKey
-                  ? '请重新输入 API Key'
+                  ? t('请重新输入 API Key')
                   : current.configured
-                    ? '留空继续使用已保存的密钥'
-                    : '粘贴 DeepSeek 官方 API Key'
+                    ? t('留空继续使用已保存的密钥')
+                    : t('粘贴 DeepSeek 官方 API Key')
               }
               maxLength={512}
               value={secret}
@@ -287,10 +289,10 @@ export function ModelEditor(props: EditorProps) {
             />
             <p id="model-key-hint" className={note}>
               {promptForKey
-                ? '请重新输入 API Key，验证通过后才会保存。'
+                ? t('请重新输入 API Key，验证通过后才会保存。')
                 : current.locked
-                  ? '无法解锁已保存的密钥。请恢复主密钥或重新填写。'
-                  : '验证后加密保存。更换密钥会影响所有 DeepSeek 模型。'}
+                  ? t('无法解锁已保存的密钥。请恢复主密钥或重新填写。')
+                  : t('验证后加密保存。更换密钥会影响所有 DeepSeek 模型。')}
             </p>
             {promptForKey && current.configured && (
               <button
@@ -302,26 +304,26 @@ export function ModelEditor(props: EditorProps) {
                   setError('')
                 }}
               >
-                继续使用已保存的密钥
+                {t('继续使用已保存的密钥')}
               </button>
             )}
           </div>
         ) : (
           <div className="space-y-3 rounded-2xl border bg-card p-4 text-sm">
             <div className="flex items-center justify-between gap-2">
-              {current.configured ? '已检测到授权' : '尚未连接'}
+              {current.configured ? t('已检测到授权') : t('尚未连接')}
               <Button variant="outline" onClick={() => void request('connect')}>
-                {binding || current.configured ? '重新授权' : '连接 ChatGPT'}
+                {binding || current.configured ? t('重新授权') : t('连接 ChatGPT')}
               </Button>
             </div>
             {current.configured && (
               <p className="text-xs leading-5 text-muted-foreground">
-                重新授权会更新所有 ChatGPT 模型的连接。
+                {t('重新授权会更新所有 ChatGPT 模型的连接。')}
               </p>
             )}
             {retryAuth && !binding && (
               <p className="text-xs leading-5 text-muted-foreground">
-                请重新发起授权。
+                {t('请重新发起授权。')}
                 {current.configured && (
                   <button
                     type="button"
@@ -331,7 +333,7 @@ export function ModelEditor(props: EditorProps) {
                       setError('')
                     }}
                   >
-                    继续使用已有授权
+                    {t('继续使用已有授权')}
                   </button>
                 )}
               </p>
@@ -344,19 +346,19 @@ export function ModelEditor(props: EditorProps) {
                   rel="noreferrer"
                   href={binding.authorizeUrl}
                 >
-                  打开 ChatGPT 授权页
+                  {t('打开 ChatGPT 授权页')}
                   <ExternalLink className="size-4" />
                 </a>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  授权后请在 10 分钟内复制浏览器中以 127.0.0.1 开头的完整回调地址，即使显示无法连接也可粘贴。
+                  {t('授权后请在 10 分钟内复制浏览器中以 127.0.0.1 开头的完整回调地址，即使显示无法连接也可粘贴。')}
                 </p>
                 <input
                   className={textbox}
                   type="password"
-                  aria-label="回调地址"
+                  aria-label={t('回调地址')}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="粘贴回调地址"
+                  placeholder={t('粘贴回调地址')}
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
                 />
@@ -366,20 +368,20 @@ export function ModelEditor(props: EditorProps) {
         )}
         {usedBy.length > 0 && (
           <p className={note}>
-            {usedBy.map((id) => modelTasks[id]).join('、')}正在使用此模型。修改会同步到以上场景。
+            {usedBy.map((id) => t(modelTasks[id])).join('、')}{t('正在使用此模型。修改会同步到以上场景。')}
           </p>
         )}
         {duplicate && (
           <p role="alert" className="text-sm text-destructive">
-            该模型和思考强度已添加。
+            {t('该模型和思考强度已添加。')}
           </p>
         )}
         {error && (
           <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">{error}</p>
+            <p role="alert" className="text-sm text-destructive">{t(error)}</p>
             {!disabled && (
               <Button variant="outline" size="sm" onClick={() => void request()}>
-                {setup ? '重试验证' : '重试保存'}
+                {setup ? t('重试验证') : t('重试保存')}
               </Button>
             )}
           </div>
@@ -387,7 +389,7 @@ export function ModelEditor(props: EditorProps) {
         {setup && (
           <div className="flex justify-end border-t pt-5">
             <Button className="h-11 rounded-xl" disabled={disabled} onClick={() => void request()}>
-              {busy && <LoaderCircle className="size-4 animate-spin" />}验证连接
+              {busy && <LoaderCircle className="size-4 animate-spin" />}{t('验证连接')}
               <ChevronRight />
             </Button>
           </div>
@@ -396,16 +398,16 @@ export function ModelEditor(props: EditorProps) {
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent className="settings-ui max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>确认更新模型设置？</AlertDialogTitle>
+            <AlertDialogTitle>{t('确认更新模型设置？')}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {changesSharedModel && usedBy.map((id) => modelTasks[id]).join('、') + '将改用 ' + draft.model + ' · ' + labels[draft.effort] + '。'}
-              {changesConnection && (deepseek ? '将更新所有 DeepSeek 模型的 API Key。' : '将更新所有 ChatGPT 模型的授权。')}
-              {changesConnection && providerTasks.length > 0 && '连接变更会影响' + providerTasks.map((id) => modelTasks[id]).join('、') + '。'}
+              {changesSharedModel && usedBy.map((id) => t(modelTasks[id])).join('、') + t('将改用') + ' ' + draft.model + ' · ' + t(labels[draft.effort]) + '。'}
+              {changesConnection && (deepseek ? t('将更新所有 DeepSeek 模型的 API Key。') : t('将更新所有 ChatGPT 模型的授权。'))}
+              {changesConnection && providerTasks.length > 0 && t('连接变更会影响') + providerTasks.map((id) => t(modelTasks[id])).join('、') + '。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction disabled={disabled} onClick={() => void request('confirm')}>确认保存</AlertDialogAction>
+            <AlertDialogCancel>{t('取消')}</AlertDialogCancel>
+            <AlertDialogAction disabled={disabled} onClick={() => void request('confirm')}>{t('确认保存')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -420,8 +422,8 @@ function ModelLabel({ item, offline, usage }: { item: Selection; offline?: boole
     <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center whitespace-normal text-left leading-5">
       <span className="font-medium wrap-anywhere max-[360px]:col-span-2">{item.model}</span>
       <span className="col-start-1 row-start-2 mt-0.5 text-xs text-muted-foreground">
-        {services[item.provider].label} · {labels[item.effort]}
-        {offline && <span className="ml-2 text-destructive">待连接</span>}
+        {t(services[item.provider].label)} · {t(labels[item.effort])}
+        {offline && <span className="ml-2 text-destructive">{t('待连接')}</span>}
       </span>
       {usage && (
         <span className="col-start-2 row-span-2 row-start-1 mx-2 text-xs text-muted-foreground max-[360px]:row-span-1 max-[360px]:row-start-2 max-[360px]:mx-1 max-[360px]:mt-0.5">
@@ -455,7 +457,7 @@ function TaskModelSelect({
   return (
     <div className="flex items-center justify-between gap-2">
       <label htmlFor={control} className="shrink-0 pl-1 font-medium">
-        {modelTasks[id]}
+        {t(modelTasks[id])}
       </label>
       <Select
         value={key ?? null}
@@ -466,7 +468,7 @@ function TaskModelSelect({
       >
         <SelectTrigger
           id={control}
-          aria-label={modelTasks[id]}
+          aria-label={t(modelTasks[id])}
           className="min-h-11 min-w-0 gap-1.5 border-0 bg-muted/70 px-2.5 py-1.5 data-[size=default]:h-auto"
         >
           <span className="min-w-0 whitespace-normal break-all text-right">
@@ -474,15 +476,15 @@ function TaskModelSelect({
               <>
                 {current.model}
                 <span className="ml-1.5 inline-block text-xs text-muted-foreground">
-                  {labels[current.effort]}
+                  {t(labels[current.effort])}
                 </span>
               </>
             ) : (
-              <span className="text-muted-foreground">请选择模型</span>
+              <span className="text-muted-foreground">{t('请选择模型')}</span>
             )}
-            {!online && <span className="ml-1 text-xs text-destructive">待连接</span>}
+            {!online && <span className="ml-1 text-xs text-destructive">{t('待连接')}</span>}
           </span>
-          {pending && <LoaderCircle aria-label="正在保存" className="size-4 animate-spin text-primary" />}
+          {pending && <LoaderCircle aria-label={t('正在保存')} className="size-4 animate-spin text-primary" />}
         </SelectTrigger>
         <SelectContent
           align="end"
@@ -496,7 +498,7 @@ function TaskModelSelect({
               <SelectItem
                 key={modelKey(item)}
                 value={modelKey(item)}
-                label={item.model + ' ' + labels[item.effort]}
+                label={item.model + ' ' + t(labels[item.effort])}
                 disabled={!available}
                 className="min-h-12 rounded-lg py-2 pl-3 data-selected:bg-muted [&>span]:min-w-0"
               >
@@ -548,7 +550,7 @@ function RemoveModelSheet({
       setError(
         cause instanceof Error && cause.name === 'Error'
           ? cause.message
-          : '删除结果未确认，请重新打开 AI 模型核对',
+          : t('删除结果未确认，请重新打开 AI 模型核对'),
       )
       setBusy(false)
     }
@@ -567,7 +569,7 @@ function RemoveModelSheet({
       >
         <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 pb-3 pt-2">
           <SheetTitle>
-            {blocked ? '需保留一个可用模型' : affected.length ? '更换关联并删除模型？' : '删除此模型配置？'}
+            {blocked ? t('需保留一个可用模型') : affected.length ? t('更换关联并删除模型？') : t('删除此模型配置？')}
           </SheetTitle>
           <div className="flex rounded-xl bg-muted px-3 py-2.5">
             <ModelLabel item={item} />
@@ -575,11 +577,11 @@ function RemoveModelSheet({
           <SheetDescription className="text-foreground">
             {blocked
               ? view.catalog.length === 1
-                ? '五个场景都在使用此模型。请先添加并验证其他模型，再更换关联。'
-                : '暂无其他已连接的模型。请先添加模型或恢复其他模型的连接。'
+                ? t('五个场景都在使用此模型。请先添加并验证其他模型，再更换关联。')
+                : t('暂无其他已连接的模型。请先添加模型或恢复其他模型的连接。')
               : affected.length
-                ? affected.length + ' 个场景正在使用此模型，请分别选择替代模型。'
-                : '当前没有场景使用此模型。'}
+                ? affected.length + ' ' + t('个场景正在使用此模型，请分别选择替代模型。')
+                : t('当前没有场景使用此模型。')}
           </SheetDescription>
           {!blocked && affected.length > 0 && (
             <div className={group}>
@@ -599,22 +601,22 @@ function RemoveModelSheet({
           )}
           {!blocked && (
             <p className="text-xs leading-5 text-muted-foreground">
-              仅删除这项配置，保留服务授权、密钥和已有结果。
+              {t('仅删除这项配置，保留服务授权、密钥和已有结果。')}
             </p>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {t(error)}
             </p>
           )}
         </div>
         <div className="grid shrink-0 grid-cols-[1fr_1.35fr] gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <Button variant="secondary" className="h-11 rounded-xl" disabled={busy} onClick={close}>
-            取消
+            {t('取消')}
           </Button>
           {blocked ? (
             <Button className="h-11 rounded-xl" onClick={add}>
-              添加模型
+              {t('添加模型')}
             </Button>
           ) : (
             <Button
@@ -622,7 +624,7 @@ function RemoveModelSheet({
               disabled={busy || !ready}
               onClick={() => void remove()}
             >
-              {busy ? '正在删除' : error ? '重试删除' : affected.length ? '更换并删除' : '确认删除'}
+              {busy ? t('正在删除') : error ? t('重试删除') : affected.length ? t('更换并删除') : t('确认删除')}
             </Button>
           )}
         </div>
@@ -653,12 +655,12 @@ export function ModelSettingsPage({
     void modelRequest<ModelSettingsView>()
       .then((result) => {
         if (!Array.isArray(result?.catalog) || !result.assignments || !result.connections) {
-          throw Error('读取模型设置失败')
+          throw Error(t('读取模型设置失败'))
         }
         if (live) setView(result)
       })
       .catch(() => {
-        if (live) setMessage('读取失败，请重试')
+        if (live) setMessage(t('读取失败，请重试'))
       })
     return () => {
       live = false
@@ -702,7 +704,7 @@ export function ModelSettingsPage({
         key,
       })
       if (!result?.assignments?.[task] || modelKey(result.assignments[task]) !== key)
-        throw Error('服务器未确认所选模型')
+        throw Error(t('服务器未确认所选模型'))
       accept(result)
     } catch (cause) {
       // The request may have committed before the response was lost. Read the
@@ -712,7 +714,7 @@ export function ModelSettingsPage({
         if (modelKey(latest.assignments[task]) === key) return accept(latest)
         setView(latest)
       }
-      const error = cause instanceof Error && cause.name === 'Error' ? cause.message : '网络连接中断，未收到保存结果'
+      const error = cause instanceof Error && cause.name === 'Error' ? cause.message : t('网络连接中断，未收到保存结果')
       setDrafts((current) => ({ ...current, [task]: { item, error } }))
     } finally {
       assigning.current = false
@@ -734,7 +736,7 @@ export function ModelSettingsPage({
           <div className="settings-gutter pt-5 text-sm">
             {!view && message && (
               <p className="mt-2 px-2 text-primary" role="status">
-                {message}
+                {t(message)}
               </p>
             )}
             {!view ? (
@@ -746,7 +748,7 @@ export function ModelSettingsPage({
                     setReload(reload + 1)
                   }}
                 >
-                  重试
+                  {t('重试')}
                 </Button>
               ) : (
                 <LoaderCircle className="mt-4 size-5 animate-spin" />
@@ -756,9 +758,9 @@ export function ModelSettingsPage({
                 <section aria-labelledby="available-models">
                   <SettingsListHeader
                     icon={Sparkles}
-                    title="可用模型"
+                    title={t('可用模型')}
                     titleId="available-models"
-                    action="添加模型"
+                    action={t('添加模型')}
                     disabled={!!saving}
                     onAdd={() => navigate({})}
                   />
@@ -766,18 +768,18 @@ export function ModelSettingsPage({
                     {view.catalog.map((item) => {
                       const key = modelKey(item)
                       const count = assignedTasks(view.assignments, key).length
-                      const name = [item.model, services[item.provider].label, labels[item.effort]].join(' · ')
+                      const name = [item.model, t(services[item.provider].label), t(labels[item.effort])].join(' · ')
                       return (
                         <li key={key} className="flex items-center py-3 pl-4 pr-1 max-[360px]:pl-3">
                           <ModelLabel
                             item={item}
                             offline={!view.connections[item.provider].configured}
-                            usage={count ? count + ' 个场景' : '未使用'}
+                            usage={count ? count + ' ' + t('个场景') : t('未使用')}
                           />
                           <button
                             type="button"
                             className={modelAction + ' hover:text-primary'}
-                            aria-label={'编辑 ' + name}
+                            aria-label={t('编辑') + ' ' + name}
                             disabled={!!saving}
                             onClick={() => navigate({ original: item })}
                           >
@@ -786,7 +788,7 @@ export function ModelSettingsPage({
                           <button
                             type="button"
                             className={modelAction + ' hover:text-destructive'}
-                            aria-label={'删除 ' + name}
+                            aria-label={t('删除') + ' ' + name}
                             disabled={!!saving}
                             onClick={() => setRemoving(item)}
                           >
@@ -802,28 +804,28 @@ export function ModelSettingsPage({
                       item={removing}
                       close={() => setRemoving(undefined)}
                       add={() => navigate({})}
-                      finish={(updated) => finish(updated, '模型已删除')}
+                      finish={(updated) => finish(updated, t('模型已删除'))}
                     />
                   )}
                 </section>
                 {message && (
                   <p role="status" className="mt-2 px-2 text-xs text-primary">
-                    {message}
+                    {t(message)}
                   </p>
                 )}
                 <section aria-labelledby="model-assignments" className="mt-5">
                   <SettingsListHeader
                     icon={LayoutGrid}
-                    title="应用场景"
+                    title={t('应用场景')}
                     titleId="model-assignments"
                     status={
                       <span role="status" className="text-right text-xs text-muted-foreground">
-                        {saved && modelTasks[saved] + '已保存'}
+                        {saved && t(modelTasks[saved]) + t('已保存')}
                       </span>
                     }
                   />
                   <p className="mb-2 text-xs leading-5 text-muted-foreground">
-                    五个场景都必须关联模型，可以共用同一个。关闭自动翻译后，手动翻译仍使用「帖子翻译」所选模型。选择后自动保存，从下一批任务或下一轮提问开始生效。
+                    {t('五个场景都必须关联模型，可以共用同一个。关闭自动翻译后，手动翻译仍使用「帖子翻译」所选模型。选择后自动保存，从下一批任务或下一轮提问开始生效。')}
                   </p>
                   <div className={group}>
                     {taskIds.map((id) => {
@@ -843,15 +845,15 @@ export function ModelSettingsPage({
                             {draft?.error && (
                               <div className="flex flex-wrap items-center gap-2 px-1 pb-2">
                                 <p role="alert" className="text-xs text-destructive">
-                                  未保存。{available ? draft.error : '所选模型已更改或删除，请重新选择。'}
+                                  {t('未保存。')}{available ? t(draft.error) : t('所选模型已更改或删除，请重新选择。')}
                                 </p>
                                 {available && (
                                   <Button
                                     variant="outline" size="sm" disabled={!!saving}
-                                    aria-label={'重试保存' + modelTasks[id]}
+                                    aria-label={t('重试保存') + t(modelTasks[id])}
                                     onClick={() => void assign(id, modelKey(draft.item))}
                                   >
-                                    重试保存
+                                    {t('重试保存')}
                                   </Button>
                                 )}
                               </div>

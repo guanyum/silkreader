@@ -1,13 +1,16 @@
+import type { Language } from './languages.js';
+
 export const translationLanguages = ['en', 'ja', 'ko', 'fr', 'es', 'de', 'pt', 'ru', 'ar', 'hi'] as const;
-export const translationSkipReasons = ['chinese', 'mixed', 'unsupported', 'undetermined', 'empty'] as const;
+export const translationSkipReasons = ['chinese', 'same_language', 'mixed', 'unsupported', 'undetermined', 'empty'] as const;
 
 export function normalizeLanguage(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) return 'und';
   return value.trim().toLowerCase().replaceAll('_', '-').split('-')[0];
 }
 
-export function isTranslationLanguage(value: unknown): boolean {
-  return (translationLanguages as readonly string[]).includes(normalizeLanguage(value));
+export function isTranslationLanguage(value: unknown, target: Language = 'zh'): boolean {
+  const language = normalizeLanguage(value);
+  return language !== target && (language === 'zh' || (translationLanguages as readonly string[]).includes(language));
 }
 
 // Only X supplies a language for the post itself. Keep unknown, multiple
@@ -23,11 +26,11 @@ export function hasTranslationText(text: string): boolean {
   return /\p{L}/u.test(text.replace(/(?:https?:\/\/|www\.)\S+/giu, ''));
 }
 
-export function isTranslationCandidate(value: unknown, xPostId?: string): boolean {
+export function isTranslationCandidate(value: unknown, xPostId?: string, target: Language = 'zh'): boolean {
   const marked = xPostLanguage(xPostId, value);
-  if (marked) return marked !== 'zh';
+  if (marked) return marked !== target;
   const language = normalizeLanguage(value);
-  return isTranslationLanguage(language) || language === 'und' || language === 'mul';
+  return isTranslationLanguage(language, target) || language === 'und' || language === 'mul';
 }
 
 export function canRequestTranslation(post: {
@@ -35,13 +38,14 @@ export function canRequestTranslation(post: {
   sourceLanguage?: string | null;
   translationStatus?: string | null;
   translationSkipReason?: string | null;
-}): boolean {
+}, target: Language = 'zh'): boolean {
   const marked = xPostLanguage(post.xPostId, post.sourceLanguage);
-  if (marked) return marked !== 'zh' && post.translationSkipReason !== 'empty';
-  if (post.translationStatus === 'skipped') return post.translationSkipReason === 'undetermined';
-  return isTranslationCandidate(post.sourceLanguage);
+  if (marked) return marked !== target && post.translationSkipReason !== 'empty';
+  if (post.translationStatus === 'skipped' && post.translationSkipReason === 'chinese') return target !== 'zh';
+  if (post.translationStatus === 'skipped' && post.translationSkipReason !== 'same_language') return post.translationSkipReason === 'undetermined';
+  return isTranslationCandidate(post.sourceLanguage, post.xPostId, target);
 }
 
 export function translationSkipLabel(reason?: string | null): string {
-  return ({ chinese: '中文无需翻译', mixed: '中外文混合，不翻译', unsupported: '暂不支持该语言', undetermined: '无法识别语言，可手动重试', empty: '没有可翻译的正文' } as Record<string, string>)[reason || ''] || '无需翻译';
+  return ({ chinese: '中文无需翻译', same_language: '原文与翻译语言相同', mixed: '中外文混合，不翻译', unsupported: '暂不支持该语言', undetermined: '无法识别语言，可手动重试', empty: '没有可翻译的正文' } as Record<string, string>)[reason || ''] || '无需翻译';
 }

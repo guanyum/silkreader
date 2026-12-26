@@ -314,6 +314,13 @@ export class ArticleStore {
     return { ...base, status: 'ready', translations: checkedTranslations(JSON.parse(row.translations_json!), article.document) };
   }
 
+  previousTranslationKey(key: ArticleTranslationKey): ArticleTranslationKey | undefined {
+    const row = this.connection().prepare(`SELECT target_language AS language,provider,model,prompt_version AS promptVersion
+      FROM web_article_translations WHERE article_id=? AND target_language<>? AND status='ready'
+      ORDER BY completed_at DESC,id DESC LIMIT 1`).get(key.articleId,key.language) as Omit<ArticleTranslationKey,'articleId'> | undefined;
+    if (row) return {articleId:key.articleId,...row};
+  }
+
   getTranslation(key: ArticleTranslationKey): ArticleTranslationRecord | undefined {
     const values = keyValues(key);
     const db = this.connection();
@@ -397,10 +404,18 @@ export class ArticleStore {
     const json = JSON.stringify(checkedTranslations(translations, article.document));
     const now = this.timestamp();
     // Text and ready status become visible together; a stale or expired worker can never publish.
-    return db.prepare(`UPDATE web_article_translations SET status='ready',translations_json=?,lease_owner=NULL,
-      lease_expires_at=NULL,error_code=NULL,updated_at=?,completed_at=?,revision=revision+1
-      WHERE ${translationWhere} AND status='running' AND lease_owner=? AND lease_expires_at>?`)
-      .run(json, now, now, ...values, owner, now).changes === 1;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const saved = db.prepare(`UPDATE web_article_translations SET status='ready',translations_json=?,lease_owner=NULL,
+        lease_expires_at=NULL,error_code=NULL,updated_at=?,completed_at=?,revision=revision+1
+        WHERE ${translationWhere} AND status='running' AND lease_owner=? AND lease_expires_at>?`)
+        .run(json, now, now, ...values, owner, now).changes === 1;
+      // Keep the previous language available until the replacement is complete.
+      if (saved) db.prepare("DELETE FROM web_article_translations WHERE article_id=? AND target_language<>? AND status='ready'")
+        .run(key.articleId,key.language);
+      db.exec('COMMIT');
+      return saved;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
 
   failTranslation(key: ArticleTranslationKey, owner: string, errorCode = 'translation_failed'): boolean {

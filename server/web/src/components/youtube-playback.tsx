@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useContext, useState } from 'react';
 import { ExternalLink, Play } from 'lucide-react';
 import { formatYouTubeDuration, needsExternalYouTubePlayer } from '../../../shared/youtube';
@@ -35,12 +36,12 @@ export function YouTubePlayback({ videoId, post, title, url, shortLayout, poster
     <YouTubePoster key={videoId} videoId={videoId} posterUrl={posterUrl} portrait={!!shortLayout}/>
     {durationSeconds !== undefined && <span className="pointer-events-none absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-white">{formatYouTubeDuration(durationSeconds)}</span>}
     {externalOnly ? <a href={url} target="_blank" rel="noopener noreferrer" data-post-swipe-ignore
-      aria-label={`在 YouTube 播放 ${title}`}
+      aria-label={`${t('在 YouTube 播放')} ${title}`}
       className="absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white">
       <span className="flex items-center gap-2 rounded-full bg-black/80 px-4 py-2.5 text-sm font-medium text-white">
-        <ExternalLink size={16} aria-hidden="true"/>在 YouTube 播放
+        <ExternalLink size={16} aria-hidden="true"/>{t('在 YouTube 播放')}
       </span>
-    </a> : <button ref={cover} type="button" aria-label={`播放 ${title}`} data-post-swipe-ignore
+    </a> : <button ref={cover} type="button" aria-label={`${t('播放')} ${title}`} data-post-swipe-ignore
       className="absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
       onClick={e=>open ? open(post, key, e.currentTarget) : window.open(url, '_blank', 'noopener')}>
       <span className="grid size-12 place-items-center rounded-full bg-black/75 text-white"><Play className="size-6 fill-current" aria-hidden="true"/></span>

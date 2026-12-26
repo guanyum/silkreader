@@ -1,41 +1,43 @@
 # Silk Reader
 
-将 X、YouTube 和小宇宙的更新放在一条时间线上。按分类和评分挑选帖子，读原文和译文，观看视频，收听播客，也可以收藏起来稍后继续。
+[English](README.md) · [简体中文](README.zh-CN.md) · [Français](README.fr.md) · [Español](README.es.md) · [Deutsch](README.de.md)
 
-## 使用须知
+Follow X, YouTube and Xiaoyuzhou in one timeline. Filter posts by category or score, read originals alongside translations, watch videos, listen to podcasts and save items for later.
 
-Silk Reader 是独立开发的自托管阅读器，与各数据源平台无隶属或背书关系。请遵守适用法律和各平台协议，仅用本人有权使用的账号和凭据访问获准内容。请勿绕过登录、付费、访问频率或配额限制，不得恶意批量采集、干扰服务、跟踪监控他人、侵犯隐私，或未经授权复制、传播、出售内容。
+## Before you download
 
-MIT 许可适用于软件，不授予第三方数据、内容、商标或接口的使用权。部署者负责核实适用的权限和数据处理要求。使用 YouTube 功能即表示同意 [YouTube 服务条款](https://www.youtube.com/t/terms)。下载前请阅读[隐私说明、数据流向及撤权方法](PRIVACY.md)、[X 开发者协议](https://docs.x.com/developer-terms/agreement)、[YouTube 开发者政策](https://developers.google.com/youtube/terms/developer-policies)和[小宇宙服务协议](https://post.xiaoyuzhoufm.com/podcast-agreement/)。
+Silk Reader is an independent, self-hosted reader. The platforms it supports have no affiliation with it and do not endorse it. Follow applicable laws and platform agreements. Use only accounts and credentials you have permission to use, and access only authorized content. Do not bypass sign-in, payment, rate or quota limits. Do not abuse bulk collection, disrupt services, track people, infringe privacy, or copy, distribute or sell content without permission.
 
-## 安装
+The MIT license covers the software. It grants no rights to third-party data, content, trademarks or APIs. Operators must check permissions and data-handling requirements. Using the YouTube features means you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms). Before downloading, read the [privacy notice, data flows and revocation instructions](PRIVACY.md), [X Developer Agreement](https://docs.x.com/developer-terms/agreement), [YouTube Developer Policies](https://developers.google.com/youtube/terms/developer-policies) and [Xiaoyuzhou service agreement](https://post.xiaoyuzhoufm.com/podcast-agreement/).
 
-下载下方安装包，按发行说明中的 SHA-256 校验文件。首次安装请使用空数据目录。仓库为私有时，请先登录有访问权限的 GitHub 账号。
+## Install
 
-**[下载 Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz)**
+Verify the package against the SHA-256 digest in the release notes. Use an empty data directory for a new installation. If the repository is private, sign in to GitHub with an account that has access.
 
-[安装与账号配置](INSTALL.md) · [升级与备份](UPGRADE.md) · [从源码构建](INSTALL.md#从源码构建)
+**[Download Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz)**
 
-![桌面端按分类筛选的双栏时间线](assets/desktop.png)
+[Installation and accounts](INSTALL.md) · [Upgrades and backups](UPGRADE.md) · [Build from source](INSTALL.md#从源码构建) (guides in Chinese)
+
+![Desktop timeline in two columns, filtered by category](assets/desktop.png)
 
 <details>
-<summary>查看手机时间线</summary>
+<summary>See the mobile timeline</summary>
 
-<img src="assets/mobile.png" width="390" alt="手机端同一组帖子和译文">
+<img src="assets/mobile.png" width="390" alt="The same posts and translations on a phone">
 
 </details>
 
-截图中的账号、帖子和插图均为示例数据。
+The screenshots use sample accounts, posts and illustrations.
 
-## 开始阅读
+## Start reading
 
-准备 Node.js 24 和可用的 DeepSeek API Key 或 ChatGPT 授权。按需选择至少一个采集器。分发包已包含网页、Server、三个采集器及其运行库。平台及模型服务可能收费。
+You'll need Node.js 24 and either a DeepSeek API key or ChatGPT authorization. Choose at least one collector. The package includes the web app, server, three collectors and their runtime dependencies. Platforms and model providers may charge for use.
 
-| 来源 | 可以订阅 | 需要准备 |
+| Source | What you can follow | What you need |
 | --- | --- | --- |
-| X API | 我的关注、列表、作者 | 自己的 X 开发者应用及 OAuth 2.0 授权 |
-| YouTube | 单个频道、账号订阅 | 自己的 API Key，同步账号另需只读 OAuth，详见[配置手册](YOUTUBE.md) |
-| 小宇宙 | 手动添加节目、账号订阅 | 手动订阅无需登录，扫码同步需要 Chromium 或 Chrome 及本人账号 |
+| X API | Following feed, lists, individual authors | Your own X developer app and OAuth 2.0 authorization |
+| YouTube | Individual channels, account subscriptions | Your API key. Account sync also requires read-only OAuth. See the [setup guide](YOUTUBE.md). |
+| Xiaoyuzhou | Individual shows, account subscriptions | Add shows without signing in. To sync, scan a QR code using your account and have Chrome or Chromium installed. |
 
 ```sh
 tar -xzf silkreader-0.9.0.tar.gz
@@ -43,20 +45,28 @@ cd silkreader-0.9.0
 ./start.sh
 ```
 
-X 定时采集按需批量补齐转发原作者。个别原帖不可见时，其余帖子照常入库。补查可能额外使用 API 额度，详见[故障排查](INSTALL.md#数据与故障排查)。
+Open the local address printed in the terminal. Follow the [installation guide](INSTALL.md) to choose languages, connect a model, confirm categories and connect the collector instances you need. Enable a source and start your first collection. By default, only the local machine can connect. The database lives outside the program directory.
 
-打开终端提示的本机地址。按[安装手册](INSTALL.md)连接模型、确认分类，创建并连接所需实例，启用一个来源后开始首次采集。默认只允许本机访问。数据库保存在程序目录之外。
+On scheduled runs, the X collector looks up missing original authors of reposts in batches. If an original is unavailable, it still saves other posts. These lookups may consume additional API quota. See [troubleshooting](INSTALL.md#数据与故障排查).
 
-## 可以做什么
+## Interface and translation languages
 
-- **定制时间线**。订阅「我的关注」、X 列表和单个作者，按未读、时间、评分、分类或媒体类型筛选。
-- **补看视频和补听播客**。在 YouTube 频道或小宇宙节目页刷新或补抓更早内容，视频和单集都会进入时间线。查找旧内容时，将时间范围切换为「全部」，按原发布时间浏览。
-- **读懂上下文**。查看原帖与跟帖，按需补抓更早内容，用译文和 AI 对话辅助阅读。
-- **回到读过的内容**。搜索已采集的帖子、管理收藏，在「抓取记录」查看每次任务的结果。
-- **核对安装版本**。打开「设置 → 系统」查看产品版本。正式分发包还会显示构建提交号。
+Choose both languages in the first setup step or under **Settings → System**. Both support Simplified Chinese, English, French, Spanish and German. New installations start in your browser language or fall back to English. Existing installations keep Chinese. For example, you can use the app in English and translate posts and articles into French. When you change the interface language, Silk asks whether to change the translation target too. Changing only the target leaves the interface alone.
 
-## 参与开发
+Existing translations stay as they are. If you fetch an article again or hide and then show a translation, Silk asks whether to translate again when the saved language differs from your target. Declining keeps the existing translation. A successful new translation replaces it. Silk stores a single translation for each item.
 
-请选择维护者指定的 `feature` 或 `feature/名称` 分支，按[从源码构建](INSTALL.md#从源码构建)的步骤运行并测试。提交 Pull Request 时以该开发分支为目标，附上验证步骤。请保留 `.silk/sync.json`，由维护工具更新同步进度。验收通过的版本会合入 `main` 并打上正式版本标签。
+## What you can do
 
-本项目采用 [MIT 许可证](LICENSE)。随包第三方组件的许可和署名见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。
+- **Personalize your timeline.** Follow the X accounts you already follow, lists and individual authors. Filter by unread status, time, score, category or media type.
+- **Manage manual subscriptions.** Author, channel and show pages display “Subscribed” only for active manual subscriptions. Unsubscribing in Silk preserves existing account sync and saved content.
+- **Set default categories** for X authors, YouTube channels and Xiaoyuzhou shows in subscription settings. Silk registers X authors when it saves their posts. Select “Subscribe” to check an author for updates on a schedule.
+- **Catch up on videos and podcasts.** Refresh a YouTube channel or Xiaoyuzhou show or fetch older items. Videos and episodes appear in the timeline. Select “All” for the date range to browse by original publication time.
+- **Get context.** Read threads, fetch earlier posts, translate text and ask the AI questions.
+- **Revisit content.** Search saved posts, manage bookmarks and review each task in the collection log.
+- **Check your version.** Open **Settings → System**. Release packages also show the build commit.
+
+## Contribute
+
+Use the `feature` or `feature/<name>` branch specified by the maintainer. [Build from source](INSTALL.md#从源码构建), run the tests and open a pull request against that branch with verification steps. Leave `.silk/sync.json` to the sync tool. Once a build passes acceptance checks, the maintainer merges it into `main` and tags the release.
+
+Silk Reader uses the [MIT license](LICENSE). See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) for licenses and credits for bundled dependencies.

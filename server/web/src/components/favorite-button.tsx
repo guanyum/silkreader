@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, Clock3, LoaderCircle } from 'lucide-react';
 import './favorite-button.css';
@@ -33,14 +34,14 @@ export function FavoriteButton({ favorite, kind = 'regular', pending, onSelect, 
   }, [open]);
   const selectedKind = favorite ? kind : null;
   const mainKind = open ? 'regular' : selectedKind ?? 'regular';
-  const label = open ? (selectedKind === 'regular' ? '取消普通收藏' : '普通收藏')
-    : selectedKind ? names[selectedKind] + '，更改收藏' : '选择收藏方式';
+  const label = open ? (selectedKind === 'regular' ? t('取消普通收藏') : t('普通收藏'))
+    : selectedKind ? t(names[selectedKind]) + t('，更改收藏') : t('选择收藏方式');
   function choose(choice: FavoriteKind) {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
     onSelect(choice === selectedKind ? null : choice);
   }
-  return <span ref={pair} role="group" aria-label="收藏方式" className="favorite-inline" data-open={open}
+  return <span ref={pair} role="group" aria-label={t('收藏方式')} className="favorite-inline" data-open={open}
     data-post-swipe-ignore onClick={e=>e.stopPropagation()} onKeyDown={e=>{
       if(open && e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus({preventScroll:true});}
     }}>
@@ -51,7 +52,7 @@ export function FavoriteButton({ favorite, kind = 'regular', pending, onSelect, 
     </button>
     <span className="favorite-later-slot">
       <button type="button" data-favorite-later disabled={!open||pending} aria-hidden={!open}
-        aria-label={selectedKind==='later'?'取消稍后阅读':'稍后阅读'} aria-pressed={selectedKind==='later'}
+        aria-label={selectedKind==='later'?t('取消稍后阅读'):t('稍后阅读')} aria-pressed={selectedKind==='later'}
         className={className + (selectedKind==='later' ? ' text-favorite' : ' text-muted-foreground')}
         onClick={()=>choose('later')}><FavoriteIcon kind="later" active={selectedKind==='later'}/></button>
     </span>
@@ -59,8 +60,8 @@ export function FavoriteButton({ favorite, kind = 'regular', pending, onSelect, 
 }
 
 export function FavoriteKindFilter({ value, onChange }: { value: FavoriteFilter; onChange: (next: FavoriteFilter) => void }) {
-  return <div className="favorite-filter" data-toolbar-blank><strong>收藏</strong><div role="group" aria-label="收藏类型">
-    {choices.map(choice => <button type="button" key={choice} aria-label={names[choice]} title={names[choice]}
+  return <div className="favorite-filter" data-toolbar-blank><strong>{t('收藏')}</strong><div role="group" aria-label={t('收藏类型')}>
+    {choices.map(choice => <button type="button" key={choice} aria-label={t(names[choice])} title={t(names[choice])}
       aria-pressed={value === choice} onClick={() => onChange(value === choice ? 'all' : choice)}>
       <FavoriteIcon kind={choice} active={value === choice}/>
     </button>)}

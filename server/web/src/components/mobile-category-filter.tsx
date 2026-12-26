@@ -1,3 +1,4 @@
+import { t, categoryLabel } from '../i18n.ts';
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useId, type PointerEvent as ReactPointerEvent } from 'react';
@@ -326,7 +327,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
   const dragHandlers = { onPointerDown: beginDrag, onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: endDrag };
   const accent = categoryAccent(value);
   const handleHidden = open && !pinned;
-  const handleLabel = pinned ? (open ? '收起分类筛选' : '展开分类筛选') : '展开分类筛选，可上下拖动';
+  const handleLabel = pinned ? (open ? t('收起分类筛选') : t('展开分类筛选')) : t('展开分类筛选，可上下拖动');
   const HandleArrow = (side === 'left') !== open ? ChevronRight : ChevronLeft;
   // Move only horizontally, including when the handle is fixed to the bottom nav.
   const handleOffsetX = (side === 'left' ? bounds.panelWidth : -bounds.panelWidth) + panelOffsetX;
@@ -398,20 +399,20 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
       onPointerDown={beginPanelGesture} onPointerMove={movePanelGesture} onPointerUp={endPanelGesture} onPointerCancel={endPanelGesture}
       onClickCapture={(event) => { if (suppressPanelClick.current) { event.preventDefault(); event.stopPropagation(); suppressPanelClick.current = false; } }}>
       <div className={`category-filter-content relative flex min-h-0 w-full min-w-0 flex-col items-start gap-0.5 py-1.5 ${longPanel ? 'touch-pan-y overflow-y-auto overscroll-contain' : ''}`}>
-        <div className="flex w-full flex-col items-start gap-0.5" role="radiogroup" aria-label="帖子类型">
+        <div className="flex w-full flex-col items-start gap-0.5" role="radiogroup" aria-label={t('帖子类型')}>
         {categories.map((item) => {
           const selected = value === item;
           const itemAccent = categoryAccent(item);
           const percent = percentageFor(item);
           return <button key={item} data-motion-item style={selected ? { color: itemAccent, backgroundColor: `color-mix(in srgb, ${itemAccent} 12%, transparent)` } : undefined} type="button" role="radio" aria-checked={selected} className={`flex w-fit max-w-full items-center rounded-full py-1 text-left text-sm leading-5 ${selected ? 'font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} onClick={event => selectCategory(item, event.detail === 0)}>
             <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: itemAccent }} />
-            <span data-measure={item} className={item.length > 3 ? 'truncate' : 'whitespace-nowrap'} title={item}>{item}</span>
+            <span data-measure={item} className={categoryLabel(item).length > 3 ? 'truncate' : 'whitespace-nowrap'} title={categoryLabel(item)}>{categoryLabel(item)}</span>
             {percent && <span data-measure={percent} className="ml-1 shrink-0 whitespace-nowrap text-xs tabular-nums opacity-65">{percent}</span>}
           </button>;
         })}
         </div>
         {/* Keep the pin in the space after 全部, scrolling with that row on long lists. */}
-        <button type="button" aria-label="固定分类筛选" aria-pressed={pinned} onClick={togglePin}
+        <button type="button" aria-label={t('固定分类筛选')} aria-pressed={pinned} onClick={togglePin}
           className="category-filter-pin absolute top-0 right-0 grid h-9 place-items-center pt-1 text-muted-foreground aria-pressed:text-[#0b84f3]">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" className={pinned ? undefined : 'rotate-[40deg]'}
             fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
@@ -425,7 +426,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
     <button ref={handleRef} type="button" {...dragHandlers} aria-expanded={open} aria-controls={panelId} aria-hidden={handleHidden} inert={handleHidden}
       className={`category-filter-handle grid h-14 w-6.5 touch-none place-items-center text-white shadow-md transition-[filter] hover:brightness-95 ${side==='left'?'rounded-r-lg':'rounded-l-lg'}`}
       style={{ ...handlePosition, backgroundColor: accent, transform: pinned && open ? `translate3d(${handleOffsetX}px,0,0)` : undefined }}
-      data-pinned={pinned || undefined} aria-label={handleLabel} title={pinned ? handleLabel : '分类筛选'} onClick={(event) => toggleAfterDrag(!open, event.detail === 0)}>
+      data-pinned={pinned || undefined} aria-label={handleLabel} title={pinned ? handleLabel : t('分类筛选')} onClick={(event) => toggleAfterDrag(!open, event.detail === 0)}>
       <HandleArrow className="size-4"/>
     </button>
   </div>;

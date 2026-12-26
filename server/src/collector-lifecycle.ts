@@ -45,7 +45,7 @@ export function jobs(id: number) {
     .prepare(
       `SELECT
     (SELECT COUNT(*) FROM crawl_runs WHERE collector_instance_id=? AND status='running' AND run_key IS NOT 'system-context-posts') +
-    (SELECT COUNT(*) FROM podcast_subscriptions y JOIN crawl_sources s ON y.source_id=s.id
+    (SELECT COUNT(*) FROM crawl_progress y JOIN crawl_sources s ON y.source_id=s.id
       WHERE s.collector_instance_id=? AND y.refresh_status='queued') +
     (SELECT COUNT(*) FROM podcast_history_jobs j JOIN crawl_sources s ON s.id=j.source_id
       WHERE s.collector_instance_id=? AND j.deadline>?) +
@@ -66,16 +66,13 @@ export function lifecycle(row: Row) {
   const totals = db
     .prepare(
       `SELECT count(*) AS subscriptions, coalesce(sum(s.enabled),0) AS active,
-      count(*) FILTER(WHERE y.from_account=1) AS synced,
-      json_group_array(json_array(s.id,s.enabled,s.category,y.manual,y.from_account,p.manual,p.account)
+      count(*) FILTER(WHERE s.from_account=1) AS synced,
+      json_group_array(json_array(s.id,s.enabled,coalesce(u.category,s.category),s.manual,s.from_account)
         ORDER BY s.id) AS subscriptionSettings
-    FROM crawl_sources s
-    LEFT JOIN youtube_subscriptions y ON y.source_id=s.id
-    LEFT JOIN podcast_subscriptions p ON p.source_id=s.id
+    FROM crawl_sources s LEFT JOIN subscriptions u ON u.id=s.subscription_id
     WHERE s.collector_instance_id=? AND s.deleted_at IS NULL AND (
-      s.kind IN ('author','list') OR (s.kind='following' AND s.enabled=1)
-      OR (s.kind='youtube_channel' AND (y.manual=1 OR y.from_account=1))
-      OR (s.kind='xiaoyuzhou_podcast' AND (p.manual=1 OR p.account=1)))`,
+      s.kind='list' OR (s.kind IN ('following') AND s.enabled=1)
+      OR s.manual=1 OR s.from_account=1)`,
     )
     .get(id)!
   const extra =
@@ -112,14 +109,10 @@ export function retire(row: Row, stamp: string) {
   const where = ' WHERE source_id IN (SELECT id FROM crawl_sources WHERE collector_instance_id=?)'
   if (row.kind === 'youtube-api' || row.kind === 'xyz') {
     db.prepare('DELETE FROM app_settings WHERE key=?').run(accountKey(row.kind, id))
-    db.prepare(
-      (row.kind === 'xyz'
-        ? 'UPDATE podcast_subscriptions SET manual=0,account=0,refresh_id=NULL'
-        : "UPDATE youtube_subscriptions SET manual=0,from_account=0,pending_ids_json='[]'") + where,
-    ).run(id)
+    db.prepare("UPDATE crawl_progress SET refresh_id=NULL,pending_ids_json='[]'"+where).run(id)
   }
   db.prepare(
-    'UPDATE crawl_sources SET enabled=0,deleted_at=? WHERE collector_instance_id=? AND deleted_at IS NULL',
+    'UPDATE crawl_sources SET enabled=0,manual=0,from_account=0,start_on_resume=0,deleted_at=? WHERE collector_instance_id=? AND deleted_at IS NULL',
   ).run(stamp, id)
   db.prepare('DELETE FROM collector_instance_leases WHERE collector_instance_id=?').run(id)
   db.prepare('DELETE FROM x_instance_backfill WHERE collector_instance_id=?').run(id)
