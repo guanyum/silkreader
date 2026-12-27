@@ -51,7 +51,7 @@ Bei geplanten Abrufen ermittelt der X-Collector fehlende Originalautoren von Rep
 
 ## Oberfläche und Übersetzungen
 
-Wählen Sie die Sprache der Oberfläche und die Zielsprache für Übersetzungen im ersten Einrichtungsschritt oder unter **Einstellungen → System**. Beide Menüs bieten vereinfachtes Chinesisch, Englisch, Französisch, Spanisch und Deutsch. Neue Installationen übernehmen die Browsersprache, bei nicht unterstützten Sprachen Englisch. Bestehende Installationen behalten Chinesisch. Beim Wechsel der Oberfläche fragt Silk, ob Sie auch die Zielsprache ändern möchten. Wenn Sie nur die Zielsprache ändern, bleibt die Oberfläche unverändert.
+Wählen Sie die Sprache der Oberfläche und die Zielsprache für Übersetzungen im ersten Einrichtungsschritt oder unter **Einstellungen → System**. Beide Menüs bieten Englisch, vereinfachtes Chinesisch, Japanisch, Spanisch, Arabisch, Portugiesisch, Hindi, Indonesisch, Vietnamesisch, Thailändisch, Koreanisch, Türkisch, Persisch, Französisch und Deutsch. Neue Installationen übernehmen die Browsersprache, bei nicht unterstützten Sprachen Englisch. Bestehende Installationen behalten die gespeicherte Auswahl. Ohne gespeicherte Auswahl bleibt Chinesisch eingestellt. Beim Wechsel der Oberfläche fragt Silk, ob Sie auch die Zielsprache ändern möchten. Wenn Sie nur die Zielsprache ändern, bleibt die Oberfläche unverändert.
 
 Gespeicherte Übersetzungen bleiben erhalten. Wenn Sie einen Artikel erneut abrufen oder eine Übersetzung aus- und wieder einblenden, prüft Silk ihre Sprache. Weicht sie von der aktuellen Zielsprache ab, bietet Silk eine neue Übersetzung an. Lehnen Sie ab, bleibt die bisherige Version erhalten. Silk speichert pro Inhalt eine Übersetzung und ersetzt sie erst nach einer erfolgreichen Neuübersetzung.
 

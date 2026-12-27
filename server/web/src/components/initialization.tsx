@@ -173,7 +173,7 @@ export function Initialization({ children }: { children: ReactNode }) {
           <img src="/favicon-thread.png" alt="" className="size-8 rounded-lg" />
           Silk Reader
         </div>
-        <span className="text-sm text-muted-foreground">{t('初始化 ·')} {step} / 4</span>
+        <span className="text-sm text-muted-foreground">{t('初始化 ·')} <bdi dir="ltr">{step} / 4</bdi></span>
       </header>
       <section className="rounded-3xl border bg-card px-4 py-6 shadow-sm sm:px-8 sm:py-8">
         <ol className="mb-8 flex items-start" aria-label={t('初始化进度')}>
@@ -189,7 +189,7 @@ export function Initialization({ children }: { children: ReactNode }) {
               {i > 0 && (
                 <span
                   className={
-                    'absolute right-[calc(50%+21px)] top-4 h-px w-[calc(100%-42px)] ' +
+                    'absolute end-[calc(50%+21px)] top-4 h-px w-[calc(100%-42px)] ' +
                     (step > i ? 'bg-primary' : 'bg-border')
                   }
                 />

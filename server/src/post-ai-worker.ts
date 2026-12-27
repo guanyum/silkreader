@@ -28,7 +28,7 @@ type Options = {
   translationEnabled: () => boolean;
   translationTarget?: () => Language;
   translationCandidateSql: (alias: string) => string;
-  recordCall: (runId: number | null, postId: number | null, attempt: PostAiAttempt & {batchNumber:number}) => void;
+  recordCall: (runId: number | null, postId: number | null, attempt: PostAiAttempt & {batchNumber:number; recovered?:boolean}) => void;
   applyResult: (input: Record<string, unknown>) => unknown;
   changed: (ids: number[], runIds: number[]) => void;
 };
@@ -231,7 +231,15 @@ export function createPostAiWorker(options: Options) {
           ? 'SELECT MAX(batch_number) AS number FROM codex_cli_calls WHERE post_id=? AND run_id IS NULL'
           : 'SELECT MAX(batch_number) AS number FROM codex_cli_calls WHERE run_id=?').get(runId??postId);
         const batchNumber=Number(previous?.number??0)+1;
-        for(const attempt of attempts)options.recordCall(runId,postId,{...attempt,batchNumber});
+        // Attempts are appended serially within the same model group. A
+        // different task in this batch must not clear an earlier failure.
+        attempts.forEach((attempt,index)=>{
+          const retry=attempts[index+1];
+          const recovered=attempt.willRetry && retry?.attemptNumber===attempt.attemptNumber+1 &&
+            retry.batchHash===attempt.batchHash && retry.model===attempt.model &&
+            retry.status==='success' && retry.outputValid && retry.invalidTranslationCount===0;
+          options.recordCall(runId,postId,{...attempt,batchNumber,recovered});
+        });
       }
       if (staleCategories) return;
       if (outcome) writeResults(items,batch,outcome.results,attempts.find(a=>a.scoringProvider&&a.outputValid));

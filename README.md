@@ -51,7 +51,7 @@ On scheduled runs, the X collector looks up missing original authors of reposts 
 
 ## Interface and translation languages
 
-Choose both languages in the first setup step or under **Settings → System**. Both support Simplified Chinese, English, French, Spanish and German. New installations start in your browser language or fall back to English. Existing installations keep Chinese. For example, you can use the app in English and translate posts and articles into French. When you change the interface language, Silk asks whether to change the translation target too. Changing only the target leaves the interface alone.
+Choose both languages in the first setup step or under **Settings → System**. Both support English, Simplified Chinese, Japanese, Spanish, Arabic, Portuguese, Hindi, Indonesian, Vietnamese, Thai, Korean, Turkish, Persian, French and German. New installations start in your browser language or fall back to English. Existing installations keep their saved preferences, or Chinese if no language was saved. For example, you can use the app in English and translate posts and articles into French. When you change the interface language, Silk asks whether to change the translation target too. Changing only the target leaves the interface alone.
 
 Existing translations stay as they are. If you fetch an article again or hide and then show a translation, Silk asks whether to translate again when the saved language differs from your target. Declining keeps the existing translation. A successful new translation replaces it. Silk stores a single translation for each item.
 

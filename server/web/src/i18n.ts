@@ -1,6 +1,6 @@
 import { defaultPostCategories } from '../../shared/post-categories.ts'
 import {
-  isLanguageSettings, legacyLanguages, preferredLanguage,
+  isLanguageSettings, languageDirection, legacyLanguages, preferredLanguage,
   type Language, type LanguageSettings,
 } from '../../shared/languages.ts'
 
@@ -54,6 +54,7 @@ export async function activateLanguages(pair: LanguageSettings, persist = false)
   messages = next
   if (typeof document !== 'undefined') {
     document.documentElement.lang = locale()
+    document.documentElement.dir = languageDirection(lang)
     document.querySelector('meta[name="description"]')?.setAttribute('content', t('个人信息时间线与采集管理'))
   }
   listeners.forEach(listener => listener())

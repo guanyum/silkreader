@@ -51,7 +51,7 @@ Lors de la collecte planifiée, le collecteur X recherche par lots les auteurs d
 
 ## Langues de l’interface et des traductions
 
-Choisissez les deux langues à la première étape de la configuration ou dans **Paramètres → Système**. Les deux menus proposent le chinois simplifié, l’anglais, le français, l’espagnol et l’allemand. À la première installation, Silk reprend la langue du navigateur ou utilise l’anglais si elle n’est pas prise en charge. Les installations existantes conservent le chinois. Lorsque vous changez la langue de l’interface, Silk vous propose aussi de modifier la langue cible. Changer uniquement la langue cible ne modifie pas l’interface.
+Choisissez les deux langues à la première étape de la configuration ou dans **Paramètres → Système**. Les deux menus proposent l’anglais, le chinois simplifié, le japonais, l’espagnol, l’arabe, le portugais, l’hindi, l’indonésien, le vietnamien, le thaï, le coréen, le turc, le persan, le français et l’allemand. À la première installation, Silk reprend la langue du navigateur ou utilise l’anglais si elle n’est pas prise en charge. Les installations existantes conservent les langues enregistrées ou, à défaut, le chinois. Lorsque vous changez la langue de l’interface, Silk vous propose aussi de modifier la langue cible. Changer uniquement la langue cible ne modifie pas l’interface.
 
 Les traductions existantes restent en place. Si vous récupérez un article à nouveau ou si vous masquez puis réaffichez une traduction dans une autre langue que la langue cible, Silk vous propose de retraduire le texte. Un refus conserve la version précédente. Le serveur ne garde qu’une traduction par contenu et la remplace une fois la nouvelle traduction réussie.
 

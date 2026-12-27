@@ -43,7 +43,7 @@ function EmptyTopicDirectory({onClose}:{onClose:()=>void}) {
 
 export function TopicCompactionPanel({controller:c,unreadCount,filterSide='left',topicProgress}:{controller:TopicController;unreadCount:number;filterSide?:'left'|'right';topicProgress?:ReactNode}) {
   const job=c.job;
-  const label=job?`${categoryLabel(job.filter.category||'全部')} · ${job.filter.dateRange==='all'?translate('全部时间'):job.filter.dateRange} · ${job.filter.qualityMin}–${job.filter.qualityMax} ${translate('分')}`:'';
+  const label=job?<>{categoryLabel(job.filter.category||'全部')} · {job.filter.dateRange==='all'?translate('全部时间'):job.filter.dateRange} · <bdi dir="ltr">{job.filter.qualityMin}–{job.filter.qualityMax}</bdi> {translate('分')}</>:null;
   const error=c.error&&<p role="alert" className="px-4 py-3 text-sm text-destructive">{c.error}</p>;
 if(c.inTopic)return <><header data-topic-toolbar className="flex min-h-14 items-center gap-2 border-b border-border px-3"><span className="min-w-0 flex-1 truncate text-sm font-semibold" title={c.selectedTopic?.title}>{c.selectedTopic?.title}</span><TopicReadButton controller={c}/></header>{topicProgress}{error}{unreadCount===0&&<p className="p-4 text-center text-sm text-muted-foreground">{c.recommendedOnly?translate('本主题暂无推荐未读帖子'):translate('本主题已读完 · 返回后自动隐藏')}</p>}</>;
   if(!c.blocked)return null;

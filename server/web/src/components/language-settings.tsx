@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { languages, type Language, type LanguageSettings } from '../../../shared/languages'
+import { languageDirection, languages, type Language, type LanguageSettings } from '../../../shared/languages'
 import { activateLanguages, languageLabel, languageSettings, t } from '../i18n'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -40,7 +40,7 @@ export function LanguageSettingsPanel({ onPending }: { onPending?: (pending: boo
     return (
       <label className="flex items-center justify-between gap-2 px-4 py-3 text-sm font-medium">
         {label}
-        <select className="max-w-[55%] rounded-xl bg-muted p-2 font-normal" disabled={saving || !!pending}
+        <select className="min-w-0 max-w-[55%] rounded-xl bg-muted p-2 font-normal" disabled={saving || !!pending}
           value={key === 'interfaceLanguage' && pending ? pending : pair[key]}
           onChange={event => {
             const value = event.target.value as Language
@@ -49,7 +49,7 @@ export function LanguageSettingsPanel({ onPending }: { onPending?: (pending: boo
               setPending(value)
             } else void save({ ...pair, [key]: value })
           }}>
-          {languages.map(lang => <option key={lang} value={lang}>
+          {languages.map(lang => <option key={lang} value={lang} lang={lang} dir={languageDirection(lang)}>
             {lang === 'zh' ? '简体中文' : languageLabel(lang, lang).replace(/^./u, c => c.toLocaleUpperCase(lang))}
           </option>)}
         </select>

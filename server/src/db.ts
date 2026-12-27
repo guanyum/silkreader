@@ -367,7 +367,8 @@ function createIndexesAndView() {
           ELSE (SELECT COUNT(*) FROM posts p WHERE p.first_seen_run_id=r.id AND p.score_pending=1) END AS ai_pending_count,
         (SELECT COUNT(*) FROM codex_cli_calls c WHERE c.run_id=r.id) AS codex_cli_calls,
         (SELECT COUNT(*) FROM codex_cli_calls c WHERE c.run_id=r.id AND c.attempt_number>1) AS codex_cli_retries,
-        (SELECT COUNT(*) FROM crawl_events e WHERE e.run_id=r.id AND e.severity='warning') AS warnings,
+        (SELECT COUNT(*) FROM crawl_events e WHERE e.run_id=r.id AND e.severity='warning'
+          AND e.error_code NOT IN ('SOURCE_RESPONSE_RETRY_RECOVERED','LUNA_CALL_RECOVERED')) AS warnings,
         (SELECT COUNT(*) FROM crawl_events e WHERE e.run_id=r.id AND e.severity IN ('error','fatal')) AS errors
       FROM crawl_runs r;
   `);

@@ -6,9 +6,16 @@ import { isYouTubePost } from '../shared/youtube.js';
 // Guard against empty or untranslated output. The prompt specifies the language;
 // script checks alone cannot distinguish languages sharing the Latin alphabet.
 export function hasTargetScript(text:string, target:Language) {
-  if (target === 'zh') return /\p{Script=Han}/u.test(text);
-  if (new Intl.Locale(target).maximize().script === 'Latn') return /\p{Script=Latin}/u.test(text);
-  return /\p{L}/u.test(text);
+  switch (target) {
+    case 'zh': return /\p{Script=Han}/u.test(text);
+    case 'ja': return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
+    case 'ko': return /\p{Script=Hangul}/u.test(text);
+    case 'th': return /(?=\p{L})\p{Script=Thai}/u.test(text);
+    case 'hi': return /(?=\p{L})\p{Script=Devanagari}/u.test(text);
+    case 'fa':
+    case 'ar': return /(?=\p{L})\p{Script=Arabic}/u.test(text);
+    default: return /\p{Script=Latin}/u.test(text);
+  }
 }
 
 export const translationBatchSize = 1_000;

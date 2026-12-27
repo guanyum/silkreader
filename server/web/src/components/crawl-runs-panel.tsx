@@ -201,6 +201,10 @@ function refreshRuns(previous: RunHistory | null, latest: RunBatch, keepPosition
   return {runs:[...latest.runs, ...previous.runs.slice(overlap+1)], next:previous.next};
 }
 
+function isRecovered(event: RunEvent) {
+  return event.errorCode === 'SOURCE_RESPONSE_RETRY_RECOVERED' || event.errorCode === 'LUNA_CALL_RECOVERED';
+}
+
 export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:string)=>void}) {
   const [history, setHistory] = useState<RunHistory | null>(null);
   const runs = history?.runs ?? [];
@@ -352,6 +356,12 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
   const fetchFailed=metrics?metrics.postFetches.failed+metrics.authorFetches.failed:undefined;
   const fetchOldest=metrics?oldestTimestamp(metrics.postFetches.oldestPendingAt,metrics.authorFetches.oldestPendingAt):null;
 
+  const unresolved = detail?.events.filter(event => !isRecovered(event)) ?? [];
+  const recovered = detail?.events.filter(isRecovered) ?? [];
+  const modelFailure = unresolved.some(event => event.stage === 'luna') ||
+    (detail?.calls.filter(call => call.status !== 'success').length ?? 0) >
+      recovered.filter(event => event.errorCode === 'LUNA_CALL_RECOVERED').length;
+
   return (
     <div ref={pullSurface} className="relative min-h-screen overscroll-y-none bg-card">
       <div className="pointer-events-none absolute inset-x-0 top-0 grid h-12 -translate-y-full place-items-center text-sm text-muted-foreground" aria-live="polite"><div className="flex items-center gap-2"><RefreshCw ref={pullIcon} className={`size-4 ${pullRefreshing?'animate-spin':''}`}/><span ref={pullLabel}>{pullRefreshing?t('正在刷新…'):t('下拉刷新')}</span></div></div>
@@ -476,11 +486,22 @@ export function CrawlRunsPanel({onOpenSearch}:{onOpenSearch:(id:string,query:str
               {detail.calls.length > 0 && <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
                 {[...new Set(detail.calls.map(call => call.model))].join(' · ')}
               </p>}
-              {detail.calls.some((call) => call.status !== 'success') && <p className="mt-2 text-xs text-destructive">{t('存在调用失败，请查看异常。')}</p>}</div>
-            <div className="rounded-xl border border-border p-4"><div className="flex items-center gap-2 text-sm font-medium">{detail.events.length ? <AlertTriangle className="size-4 text-destructive" /> : <CheckCircle2 className="size-4 text-success" />}{t('异常')}</div><div className="mt-3 text-2xl font-semibold">{detail.events.length}</div><p className="mt-1 text-xs text-muted-foreground">{detail.summary.warnings} {t('个警告 ·')} {detail.summary.errors} {t('个错误')}</p></div>
+              {modelFailure && <p className="mt-2 text-xs text-destructive">{t('存在调用失败，请查看异常。')}</p>}</div>
+            <div className="rounded-xl border border-border p-4"><div className="flex items-center gap-2 text-sm font-medium">{unresolved.length ? <AlertTriangle className="size-4 text-destructive" /> : <CheckCircle2 className="size-4 text-success" />}{t('异常')}</div><div className="mt-3 text-2xl font-semibold">{unresolved.length}</div><p className="mt-1 text-xs text-muted-foreground">{detail.summary.warnings} {t('个警告 ·')} {detail.summary.errors} {t('个错误')}</p></div>
           </div>
 
-          {detail.events.length > 0 && <div><h3 className="mb-2 flex items-center gap-2 text-sm font-medium"><Clock3 className="size-4" />{t('异常明细')}</h3><div className="space-y-2">{detail.events.map((event, index) => <div key={`${event.occurredAt}-${index}`} className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3"><div className="flex flex-wrap items-center gap-2 text-xs"><Badge variant="destructive">{event.severity}</Badge><span className="text-muted-foreground">{formatTime(event.occurredAt)} · {event.stage}</span></div><p className="mt-2 text-sm">{event.message}</p></div>)}</div></div>}
+          {recovered.length > 0 && <div>
+            <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-success">
+              <CheckCircle2 className="size-4" />{t('已恢复')} · {recovered.length}
+            </h3>
+            <div className="space-y-2">{recovered.map((event,index) =>
+              <div key={`${event.occurredAt}-${index}`} className="rounded-xl border border-border px-4 py-3">
+                <div className="text-xs text-muted-foreground">{formatTime(event.occurredAt)} · {event.stage}</div>
+                <p className="mt-2 text-sm">{event.message}</p>
+              </div>
+            )}</div>
+          </div>}
+          {unresolved.length > 0 && <div><h3 className="mb-2 flex items-center gap-2 text-sm font-medium"><Clock3 className="size-4" />{t('异常明细')}</h3><div className="space-y-2">{unresolved.map((event, index) => <div key={`${event.occurredAt}-${index}`} className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3"><div className="flex flex-wrap items-center gap-2 text-xs"><Badge variant="destructive">{event.severity}</Badge><span className="text-muted-foreground">{formatTime(event.occurredAt)} · {event.stage}</span></div><p className="mt-2 text-sm">{event.message}</p></div>)}</div></div>}
         </section>}
           </SheetContent>
         </Sheet>

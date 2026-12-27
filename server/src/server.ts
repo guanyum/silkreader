@@ -1019,7 +1019,8 @@ function requestAuthorFetch(authorHandle:string,instanceId:number,beforeId:strin
 function translationCandidateSql(alias='posts') {
   const language=`lower(replace(COALESCE(NULLIF(trim(${alias}.source_language),''),'und'),'_','-'))`;
   const target=getTranslationLanguage();
-  return '('+[...translationLanguages,'zh','und','mul'].filter(code=>code!==target).map(code=>`(${language}='${code}' OR ${language} LIKE '${code}-%')`).join(' OR ')+')';
+  const sources = [...translationLanguages, 'zh', 'und', 'mul', 'in'];
+  return '('+sources.filter(code=>normalizeLanguage(code)!==target).map(code=>`(${language}='${code}' OR ${language} LIKE '${code}-%')`).join(' OR ')+')';
 }
 
 function queuePostTranslation(postId:number,parentRunId:number|null,stamp:string) {
@@ -1684,7 +1685,8 @@ function recordCall(input: Record<string, unknown>) {
   db.prepare(`INSERT INTO codex_cli_calls(run_id,post_id,batch_number,attempt_number,batch_hash,model,post_count,input_character_count,started_at,finished_at,duration_ms,status,output_valid,error_message,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(runId,postId,asInt(call.batchNumber)??1,asInt(call.attemptNumber)??1,typeof call.batchHash==='string'?call.batchHash:'',model,asInt(call.postCount)??0,asInt(call.inputCharacterCount)??0,typeof call.startedAt==='string'?call.startedAt:stamp,stamp,asInt(call.durationMs),typeof call.status==='string'?call.status:'failed',call.outputValid===true?1:0,typeof call.errorMessage==='string'?call.errorMessage.slice(0,4000):null,stamp);
   if(call.status!=='success'&&runId) {
     const willRetry=call.willRetry===true;
-    db.prepare(`INSERT INTO crawl_events(run_id,post_id,occurred_at,severity,stage,error_code,message,retryable,retry_attempt) VALUES(?,?,?,?,?,?,?,1,?)`).run(runId,postId,stamp,willRetry?'warning':'error','luna',willRetry?'LUNA_CALL_RETRY':'LUNA_CALL_FAILED',typeof call.errorMessage==='string'?call.errorMessage.slice(0,1000):'模型调用失败',asInt(call.attemptNumber)??1);
+    const code=willRetry ? (call.recovered===true ? 'LUNA_CALL_RECOVERED' : 'LUNA_CALL_RETRY') : 'LUNA_CALL_FAILED';
+    db.prepare(`INSERT INTO crawl_events(run_id,post_id,occurred_at,severity,stage,error_code,message,retryable,retry_attempt) VALUES(?,?,?,?,?,?,?,1,?)`).run(runId,postId,stamp,willRetry?'warning':'error','luna',code,typeof call.errorMessage==='string'?call.errorMessage.slice(0,1000):'模型调用失败',asInt(call.attemptNumber)??1);
   }
   const invalidTranslationCount=asInt(call.invalidTranslationCount)??0;
   if(runId&&invalidTranslationCount>0) db.prepare(`INSERT INTO crawl_events(run_id,post_id,occurred_at,severity,stage,error_code,message,technical_detail,retryable,retry_attempt) VALUES(?,?,?,'warning','luna','LUNA_TRANSLATION_INVALID','模型返回的部分译文无效，分类结果已保留，译文已丢弃',?,1,?)`).run(runId,postId,stamp,JSON.stringify({count:invalidTranslationCount}),asInt(call.attemptNumber)??1);

@@ -513,11 +513,11 @@ export function ExternalLinkSheet({ article, onClose, preferSaved=false, fullscr
           }}>
           <article className="external-link-sheet-content" lang={displayed?.language}>
             <p className="external-link-sheet-eyebrow">{text && !preview ? t('已保存正文') : xPreviewOnly ? t('X Article · 内容预览') : displayed ? t('{language} · 译文', { language: languageLabel(displayed.language) }) : preview?.format === 'captured-text' ? t('X Article · 已采集全文') : t('网页正文 · 原文')}</p>
-            <h2 id={titleId} ref={titleRef} tabIndex={-1} className="external-link-sheet-title">{title}</h2>
-            {text && !preview ? <div className="external-link-article external-link-article-text">{text}</div>
+            <h2 dir="auto" id={titleId} ref={titleRef} tabIndex={-1} className="external-link-sheet-title">{title}</h2>
+            {text && !preview ? <div dir="auto" className="external-link-article external-link-article-text">{text}</div>
               : xPreviewOnly ? <>
                 {article.imageUrl && webUrl(article.imageUrl) && <img className="external-link-sheet-cover" src={webUrl(article.imageUrl)} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                {article.description?.trim() && <div className="external-link-article external-link-article-text external-link-sheet-preview">{article.description}</div>}
+                {article.description?.trim() && <div dir="auto" className="external-link-article external-link-article-text external-link-sheet-preview">{article.description}</div>}
                 <p className="external-link-sheet-preview-note">{xPostId ? t('暂无文章全文，请点击右上角「重抓」重新获取。') : t('尚无文章全文，可在原站阅读。')}</p>
               </>
               : reading.phase === 'loading' ? <div className="external-link-sheet-status" role="status"><LoaderCircle className="external-link-sheet-spinner" size={22} aria-hidden="true" /><p>{t('正在加载文章正文…')}</p></div>
@@ -525,7 +525,7 @@ export function ExternalLinkSheet({ article, onClose, preferSaved=false, fullscr
                   <p>{t('暂时无法在这里阅读')}</p><p className="external-link-sheet-error-detail">{t(reading.error)}</p>
                   <Button type="button" variant="outline" onClick={() => void requestPreview(article.url, xPostId)}><RotateCcw aria-hidden="true" />{t('重新加载')}</Button>
                 </div>
-                  : preview && <div className={`external-link-article${preview.format === 'captured-text' ? ' external-link-article-captured' : ''}`} dangerouslySetInnerHTML={articleHtml} />}
+                  : preview && <div dir="auto" className={`external-link-article${preview.format === 'captured-text' ? ' external-link-article-captured' : ''}`} dangerouslySetInnerHTML={articleHtml} />}
           </article>
         </div>
         <footer className="external-link-sheet-footer">

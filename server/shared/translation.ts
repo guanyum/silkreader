@@ -1,11 +1,13 @@
-import type { Language } from './languages.js';
+import { baseLanguage, languages, type Language } from './languages.ts';
 
-export const translationLanguages = ['en', 'ja', 'ko', 'fr', 'es', 'de', 'pt', 'ru', 'ar', 'hi'] as const;
+// Russian remains a supported source. Chinese is handled separately by the
+// legacy translation protocol and is never duplicated in the model schema.
+export const translationLanguages = [...languages.filter(code => code !== 'zh'), 'ru'] as const;
 export const translationSkipReasons = ['chinese', 'same_language', 'mixed', 'unsupported', 'undetermined', 'empty'] as const;
 
 export function normalizeLanguage(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) return 'und';
-  return value.trim().toLowerCase().replaceAll('_', '-').split('-')[0];
+  return baseLanguage(value);
 }
 
 export function isTranslationLanguage(value: unknown, target: Language = 'zh'): boolean {

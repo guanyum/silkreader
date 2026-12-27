@@ -51,7 +51,7 @@ En las tareas programadas, el recopilador de X busca por lotes los autores origi
 
 ## Idiomas de la interfaz y de las traducciones
 
-Elige ambos idiomas en el primer paso del asistente o en **Ajustes → Sistema**. Las dos opciones admiten chino simplificado, inglés, francés, español y alemán. Las instalaciones nuevas usan el idioma del navegador o el inglés si no es compatible. Las instalaciones existentes conservan el chino. Al cambiar el idioma de la interfaz, Silk te pregunta si también quieres cambiar el idioma de destino. Cambiar solo el destino deja la interfaz intacta.
+Elige ambos idiomas en el primer paso del asistente o en **Ajustes → Sistema**. Las dos opciones admiten inglés, chino simplificado, japonés, español, árabe, portugués, hindi, indonesio, vietnamita, tailandés, coreano, turco, persa, francés y alemán. Las instalaciones nuevas usan el idioma del navegador o el inglés si no es compatible. Las instalaciones existentes conservan las preferencias guardadas o, si no hay ninguna, el chino. Al cambiar el idioma de la interfaz, Silk te pregunta si también quieres cambiar el idioma de destino. Cambiar solo el destino deja la interfaz intacta.
 
 Las traducciones existentes se conservan. Si vuelves a obtener un artículo u ocultas y vuelves a mostrar una traducción cuyo idioma difiere del destino actual, Silk te pregunta si quieres traducir el texto de nuevo. Si rechazas la propuesta, se conserva la versión anterior. Silk guarda una sola traducción por contenido y la sustituye cuando la nueva termina correctamente.
 

@@ -24,7 +24,7 @@ export function TopicFilterToolbar({ filter, accent, onBack, inTopic, recommende
           <span data-topic-unread-icon className="inline-flex h-3.5 w-6 shrink-0 items-center justify-center" aria-hidden="true"><Check className="size-4" /></span>{t('未读')}
         </span>
         <span className={`${listFilterChipClass} topic-filter-value`} aria-label={`${t('固定质量分数')} ${filter.qualityMin} ${t('到')} ${filter.qualityMax}`}>
-          <Sparkles className="size-4" aria-hidden="true" />{filter.qualityMin}–{filter.qualityMax}
+          <Sparkles className="size-4" aria-hidden="true" /><bdi dir="ltr">{filter.qualityMin}–{filter.qualityMax}</bdi>
         </span>
         <span className={`${listFilterChipClass} topic-filter-value`} aria-label={`${t('固定时间范围')} ${dateLabel}`}>
           <Clock3 className={listFilterDateIconClass} aria-hidden="true" />{dateLabel}
@@ -32,6 +32,6 @@ export function TopicFilterToolbar({ filter, accent, onBack, inTopic, recommende
       </div>
       <span className="shrink-0 text-[11px] leading-4 text-muted-foreground max-[359px]:sr-only">{t('已固定')}</span>
     </div>
-    <label data-topic-recommendation-control className={`${listFilterUnreadClass} ml-auto topic-recommendation-control`}>{t('推荐')}<Switch checked={recommendedOnly} onCheckedChange={onRecommendedChange} size="sm" aria-label={t('只看推荐帖子')} /></label>
+    <label data-topic-recommendation-control className={`${listFilterUnreadClass} ms-auto topic-recommendation-control`}>{t('推荐')}<Switch checked={recommendedOnly} onCheckedChange={onRecommendedChange} size="sm" aria-label={t('只看推荐帖子')} /></label>
   </header>;
 }
