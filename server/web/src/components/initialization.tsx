@@ -1,14 +1,12 @@
 import { activateLanguages, initialLanguages, t, categoryLabel } from '../i18n.ts'
-import { LanguageSettingsPanel } from './language-settings'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { SetupStatus } from '../../../shared/onboarding'
 import { defaultPostCategories } from '../../../shared/post-categories'
-import { ModelEditor } from './model-settings'
 import { modelName } from '@/lib/model-name'
 import { Button } from './ui/button'
-import { PostCategoriesSetting } from './post-categories-setting'
-import { SettingsPanel, type SettingsPage } from './settings-panel'
+import type { SettingsPage, SettingsPanel } from './settings-panel'
+import { SettingsContent } from './settings-loader'
 import type { ChannelPage } from './youtube-sources-setting'
 
 const steps = ['AI 模型', '分类', '数据源', '首次采集']
@@ -35,12 +33,12 @@ async function request<T>(input?: object) {
   return data as T
 }
 
-function SourceSetup() {
+function SourceSetup({ Panel }: { Panel: typeof SettingsPanel }) {
   const [page, setPage] = useState<SettingsPage>(null)
   const [youtube, setYoutube] = useState<ChannelPage>(null)
   const [podcast, setPodcast] = useState<ChannelPage>(null)
   return (
-    <SettingsPanel
+    <Panel
       setupOnly
       page={page}
       onPage={setPage}
@@ -166,7 +164,8 @@ export function Initialization({ children }: { children: ReactNode }) {
               ? t('重试首次采集')
               : t('开始首次采集')
   const disabled = busy || editing || running || reset || (step === 3 && !ready.length)
-  return (
+  // Keep the step actions behind the same boundary as the required forms.
+  return <SettingsContent>{({ LanguageSettingsPanel, ModelEditor, PostCategoriesSetting, SettingsPanel }) => (
     <main className="mx-auto w-full max-w-2xl px-3 pb-12 pt-6 sm:pt-12">
       <header className="mb-5 flex items-center justify-between px-1">
         <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -267,7 +266,7 @@ export function Initialization({ children }: { children: ReactNode }) {
             )}
           </>
         )}
-        {step === 3 && <SourceSetup />}
+        {step === 3 && <SourceSetup Panel={SettingsPanel} />}
         {step === 4 && (
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex justify-between gap-5">
@@ -362,5 +361,5 @@ export function Initialization({ children }: { children: ReactNode }) {
         )}
       </section>
     </main>
-  )
+  )}</SettingsContent>
 }

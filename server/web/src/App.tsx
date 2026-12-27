@@ -44,7 +44,7 @@ import { ReaderNotice } from '@/components/reader-notice';
 import { SourceCategorySelect } from '@/components/source-category-select';
 import { PostCategoryBadge } from '@/components/post-category-badge';
 import { useYouTubePending, SettingsIcon } from '@/components/youtube-pending';
-import { SettingsPanel } from '@/components/settings-panel';
+import { SettingsPanel } from '@/components/settings-loader';
 import { useSettingsNavigation } from '@/lib/settings-navigation';
 import { CrawlRunsPanel } from '@/components/crawl-runs-panel';
 import { categoryAccent, MobileCategoryFilter } from '@/components/mobile-category-filter';
