@@ -29,9 +29,15 @@ Vergleichen Sie die SHA-256-Prüfsumme der Datei mit der Angabe in den Versionsh
 
 Die Konten, Beiträge und Illustrationen in den Abbildungen sind Beispiele.
 
+## Architektur
+
+![Die Collectors senden neue Inhalte von X, YouTube und Xiaoyuzhou an Silk Server. Der Server speichert sie in SQLite, ruft bei Bedarf KI-Modelle auf und zeigt sie im Browser in einer gemeinsamen Zeitleiste an.](assets/architecture.svg)
+
+Die Collectors können auf demselben Rechner wie Silk Server oder auf getrennten Rechnern laufen, auch in unterschiedlichen Regionen.
+
 ## Erste Schritte
 
-Sie benötigen Node.js 24 und entweder einen DeepSeek-API-Schlüssel oder eine ChatGPT-Autorisierung. Wählen Sie mindestens einen Collector aus. Das Paket enthält die Webanwendung, den Server, drei Collectors und ihre Laufzeitabhängigkeiten. Plattformen und Modellanbieter können Gebühren erheben.
+Sie benötigen Node.js 24 und einen API-Schlüssel von OpenAI oder DeepSeek oder eine ChatGPT-Autorisierung. Wählen Sie mindestens einen Collector aus. Das Paket enthält die Webanwendung, den Server, drei Collectors und ihre Laufzeitabhängigkeiten. Plattformen und Modellanbieter können Gebühren erheben.
 
 | Quelle | Abonnements | Voraussetzungen |
 | --- | --- | --- |

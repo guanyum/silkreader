@@ -12,6 +12,7 @@ import {
   type Assignments,
   type ModelSettingsView,
   type Selection,
+  type Service,
   type Task,
 } from '../shared/ai-models.ts'
 import { chatGPTAuthFile, ChatGPTResponseError, responsesJson } from './chatgpt-responses.ts'
@@ -20,13 +21,19 @@ import { responseProviders, responseOptions, type ModelTarget } from './response
 import { openKey, sealKey, type SealedKey } from './model-secrets.ts'
 import { serverChatGPTModel } from './llm.ts'
 
-type Config = { revision: string; assignments: Assignments; catalog: Selection[]; deepseek?: SealedKey }
+type KeyProvider = Exclude<Service, 'chatgpt'>
+type Config = Partial<Record<KeyProvider, SealedKey>> & {
+  revision: string
+  assignments: Assignments
+  catalog: Selection[]
+}
 
 function catalogFrom(items: Selection[]) {
   return [...new Map(items.map((item) => [modelKey(item), item])).values()]
 }
 
-const binding = 'silk/models/v1/deepseek/' + responseProviders.deepseek.url
+// Keep the existing DeepSeek binding stable and reject ciphertext copied to another service.
+const binding = (provider: KeyProvider) => `silk/models/v1/${provider}/${responseProviders[provider].url}`
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export class ModelInputError extends Error {}
 function invalid(message: string): never {
@@ -108,25 +115,27 @@ export class ModelSettings {
       )
       .run(JSON.stringify({ ...config, revision: randomUUID() }), new Date().toISOString())
   }
+  private keyStatus(config: Config, provider: KeyProvider) {
+    const key = config[provider]
+    if (!key) return { configured: false }
+    try {
+      openKey(key, binding(provider), this.env)
+      return { configured: true, lastFour: key.lastFour, locked: false }
+    } catch {
+      return { configured: false, lastFour: key.lastFour, locked: true }
+    }
+  }
   view(): ModelSettingsView {
-    const { revision, assignments, catalog, deepseek } = this.read()
-    let locked = false
-    if (deepseek)
-      try {
-        openKey(deepseek, binding, this.env)
-      } catch {
-        locked = true
-      }
+    const config = this.read()
+    const { revision, assignments, catalog } = config
     return {
       revision,
       assignments,
       catalog,
       connections: {
         chatgpt: { configured: credentialAvailable(chatGPTAuthFile(this.env)) },
-        deepseek: {
-          configured: !!deepseek && !locked,
-          ...(deepseek ? { lastFour: deepseek.lastFour, locked } : {}),
-        },
+        openai: this.keyStatus(config, 'openai'),
+        deepseek: this.keyStatus(config, 'deepseek'),
       },
     }
   }
@@ -134,8 +143,9 @@ export class ModelSettings {
     return this.read().assignments[task]
   }
   private resolve(selection: Selection, config: Config, apiKey?: string): ModelTarget {
-    if (selection.provider === 'chatgpt') return { ...selection, file: chatGPTAuthFile(this.env) }
-    const key = config.deepseek
+    const { provider } = selection
+    if (provider === 'chatgpt') return { ...selection, file: chatGPTAuthFile(this.env) }
+    const key = config[provider]
     const env = this.env
     return {
       ...selection,
@@ -144,11 +154,11 @@ export class ModelSettings {
         if (apiKey) return apiKey
         if (key)
           try {
-            return openKey(key, binding, env)
+            return openKey(key, binding(provider), env)
           } catch {
             throw new ChatGPTResponseError('MODEL_AUTH', '无法解锁 API Key，请恢复主密钥或重新绑定')
           }
-        throw new ChatGPTResponseError('MODEL_AUTH', '请在设置中连接 DeepSeek')
+        throw new ChatGPTResponseError('MODEL_AUTH', '请在设置中连接 ' + responseProviders[provider].label)
       },
     }
   }
@@ -178,10 +188,10 @@ export class ModelSettings {
           ...(selection.effort === 'low' ? [] : [selection.effort]),
         ])
       }
-      const config = this.read()
-      if (!config.deepseek) return ''
-      openKey(config.deepseek, binding, this.env)
-      return hash([selection, config.deepseek.tag])
+      const key = this.read()[selection.provider]
+      if (!key) return ''
+      openKey(key, binding(selection.provider), this.env)
+      return hash([selection, key.tag])
     } catch {
       return ''
     }
@@ -250,7 +260,7 @@ export class ModelSettings {
     }
     if (
       input.apiKey !== undefined &&
-      (selected.provider !== 'deepseek' ||
+      (selected.provider === 'chatgpt' ||
         typeof input.apiKey !== 'string' ||
         !/^[!-~]{12,512}$/.test(input.apiKey))
     )
@@ -304,7 +314,8 @@ export class ModelSettings {
         if (!key && !before) invalid('请先连接模型服务或重新绑定凭据')
         await verify()
       }
-      if (key) config.deepseek = sealKey(key, binding, this.env)
+      if (key && selected.provider !== 'chatgpt')
+        config[selected.provider] = sealKey(key, binding(selected.provider), this.env)
       if (initialize) {
         config.assignments = Object.fromEntries(taskIds.map((id) => [id, selected])) as Assignments
         config.catalog = [selected]

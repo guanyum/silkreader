@@ -1,7 +1,8 @@
 import { t } from '../i18n.ts';
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { citationUrl, type AiCitation } from '../../../shared/ai-citations.ts';
 import { createPortal } from 'react-dom';
 import { Keyboard, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ export type AiExplainPost = { id: string; context: string };
 type LlmInfo = { model: string; agent?: string; configured: boolean };
 type StreamStatus = 'idle' | 'streaming' | 'done' | 'error';
 type MessageStatus = 'streaming' | 'completed' | 'interrupted' | 'failed';
-type AiMessage = { id: number | string; sequence: number; role: 'user' | 'assistant'; content: string; status: MessageStatus; errorMessage?: string | null; createdAt?: string };
+type AiMessage = { id: number | string; sequence: number; role: 'user' | 'assistant'; content: string; citations?: AiCitation[]; status: MessageStatus; errorMessage?: string | null; createdAt?: string };
 type ConversationResponse = { conversation: { contextSnapshot?: string } | null; messages: AiMessage[] };
 type LoadPhase = 'loading' | 'ready' | 'error';
 type AiTurn = { controller: AbortController; requestId: string; assistantId: string };
@@ -61,17 +62,49 @@ function cancelTurn(session: AiSession) {
   void fetch('/api/ai/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: turn.requestId }), keepalive: true }).catch(() => {});
 }
 
+// Only turn verified response annotations into links. Neither a user's Markdown
+// nor arbitrary URLs in assistant text should become trusted search citations.
+function messageBody({role, content, citations}: AiMessage) {
+  if (role !== 'assistant' || !Array.isArray(citations) || !citations.length) return content;
+  const inline: ReactNode[] = [], extra: ReactNode[] = [];
+  let cursor = 0;
+  for (const source of citations) {
+    const url = citationUrl(source?.url);
+    if (!url) continue;
+    const {start, end, title} = source;
+    const host = url.hostname.replace(/^www\./, '');
+    const link = <a key={inline.length + ':' + extra.length} href={url.href} target="_blank" rel="noopener noreferrer"
+      title={typeof title === 'string' ? title : host} dir="ltr"
+      className="mx-0.5 inline-block max-w-full truncate rounded-md bg-primary/10 px-1.5 align-middle text-xs font-semibold leading-6 text-primary underline underline-offset-2">{host}</a>;
+    if (start === undefined || end === undefined || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+      || start < cursor || start > end || end > content.length) {
+      extra.push(link);
+      continue;
+    }
+    // Some providers annotate the claim itself. Keep that text, replacing
+    // only an actual marker, Markdown source or bare source URL.
+    const span = content.slice(start, end).trim();
+    const marker = /^(?:\[\d+\]|【\d+(?:†[^】]*)?】|\(?\[[^\]]*\]\(https:\/\/[^\n]+\)\)?|\uE200cite\uE202[^\uE201]+\uE201)$/u.test(span) || citationUrl(span)?.href === url.href;
+    inline.push(content.slice(cursor, marker ? start : end), link);
+    cursor = end;
+  }
+  inline.push(content.slice(cursor));
+  if (extra.length) inline.push(<span key="sources" className="mt-2 block text-xs">{t('来源')} {extra}</span>);
+  return inline;
+}
+
+type ExplainEvent = { delta?: string; done?: boolean; error?: string; citations?: AiCitation[] };
 function parseSseBuffer(buffer: string) {
   const chunks = buffer.split(/\r?\n\r?\n/);
   const rest = chunks.pop() ?? '';
-  const events: Array<{ delta?: string; done?: boolean; error?: string }> = [];
+  const events: ExplainEvent[] = [];
   for (const chunk of chunks) {
     for (const line of chunk.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed.startsWith('data:')) continue;
       const data = trimmed.slice(5).trim();
       if (!data) continue;
-      try { events.push(JSON.parse(data) as { delta?: string; done?: boolean; error?: string }); } catch {}
+      try { events.push(JSON.parse(data) as ExplainEvent); } catch {}
     }
   }
   return { events, rest };
@@ -335,7 +368,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
           if (typeof event.error === 'string' && event.error) throw new Error(event.error);
           if (typeof event.delta === 'string' && event.delta) setMessages((messages) => messages.map((message) => message.id === assistantId ? { ...message, content: message.content + event.delta } : message));
           if (event.done === true) {
-            setMessages((messages) => messages.map((message) => message.id === assistantId ? { ...message, status: 'completed' } : message));
+            setMessages((messages) => messages.map((message) => message.id === assistantId ? { ...message, status: 'completed', citations: event.citations } : message));
             setStatus('done');
             return;
           }
@@ -385,7 +418,7 @@ export function AiExplainSheet({ post, onClose }: { post: AiExplainPost | null; 
           {historyPhase === 'error' && <div role="alert" className="text-sm text-destructive">{t('无法加载会话：')}{historyError}<Button type="button" variant="outline" className="ml-2" onClick={() => { const session = sessionRef.current; if (session?.postId === post.id) void loadHistory(session); }}>{t('重试加载会话')}</Button></div>}
           {!loading && messages.map((message) => <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div dir="auto" className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'border border-ai-border bg-ai-muted text-ai-foreground'}`}>
-                {message.content}
+                {messageBody(message)}
                 {message.status === 'streaming' && streaming && sessionRef.current?.turn?.assistantId === message.id && <span className="ai-response-progress" role="status" aria-label={t('正在生成回答')}>
                   <span className="sr-only">{t('正在生成回答')}</span>
                   <span aria-hidden="true" className="ai-response-dots"><span /><span /><span /></span>

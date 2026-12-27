@@ -90,7 +90,7 @@ function createFreshSchema() {
     CREATE TABLE IF NOT EXISTS ai_messages(
       id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
       sequence INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('streaming','completed','interrupted','failed')), error_message TEXT,
+      status TEXT NOT NULL CHECK(status IN ('streaming','completed','interrupted','failed')), error_message TEXT, citations_json TEXT,
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(conversation_id,sequence)
     );
     CREATE TABLE IF NOT EXISTS post_fetch_jobs(
@@ -156,6 +156,7 @@ function migrateLegacySchema() {
     WHERE title_localization_checked<2`);
   db.exec("CREATE INDEX IF NOT EXISTS idx_youtube_source_posts ON posts(first_source_id,published_at DESC,id DESC) WHERE x_post_id GLOB 'yt:*'");
   addColumn('ai_conversations', 'chatgpt_compaction_json', 'TEXT');
+  addColumn('ai_messages', 'citations_json', 'TEXT');
   addColumn('crawl_sources', 'source_key', 'TEXT');
   addColumn('crawl_sources', 'kind', 'TEXT');
   addColumn('crawl_runs', 'run_key', 'TEXT');

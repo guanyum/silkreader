@@ -29,9 +29,15 @@ Verify the package against the SHA-256 digest in the release notes. Use an empty
 
 The screenshots use sample accounts, posts and illustrations.
 
+## Architecture
+
+![Collectors send updates from X, YouTube and Xiaoyuzhou to Silk Server. The server stores posts in SQLite, calls AI models as needed and delivers one timeline to the browser.](assets/architecture.svg)
+
+Collectors can run on the same machine as Silk Server or on separate machines, even in different regions.
+
 ## Start reading
 
-You'll need Node.js 24 and either a DeepSeek API key or ChatGPT authorization. Choose at least one collector. The package includes the web app, server, three collectors and their runtime dependencies. Platforms and model providers may charge for use.
+You'll need Node.js 24 and a ChatGPT authorization or an API key from OpenAI or DeepSeek. Choose at least one collector. The package includes the web app, server, three collectors and their runtime dependencies. Platforms and model providers may charge for use.
 
 | Source | What you can follow | What you need |
 | --- | --- | --- |

@@ -29,9 +29,15 @@ Vérifiez la somme SHA-256 du fichier à l’aide des notes de version. Pour une
 
 Les comptes, publications et illustrations servent d’exemples.
 
+## Architecture
+
+![Les collecteurs transmettent les nouveautés de X, YouTube et Xiaoyuzhou à Silk Server. Le serveur les stocke dans SQLite, fait appel aux modèles d’IA selon les besoins et affiche un fil unique dans le navigateur.](assets/architecture.svg)
+
+Les collecteurs peuvent fonctionner sur la même machine que Silk Server ou sur des machines distinctes, même dans des régions différentes.
+
 ## Premiers pas
 
-Prévoyez Node.js 24 et une clé API DeepSeek ou une autorisation ChatGPT. Choisissez au moins un collecteur. L’archive contient l’application web, le serveur, trois collecteurs et leurs dépendances d’exécution. Les plateformes et les fournisseurs de modèles peuvent facturer l’utilisation de leurs services.
+Prévoyez Node.js 24 et une clé API OpenAI ou DeepSeek, ou une autorisation ChatGPT. Choisissez au moins un collecteur. L’archive contient l’application web, le serveur, trois collecteurs et leurs dépendances d’exécution. Les plateformes et les fournisseurs de modèles peuvent facturer l’utilisation de leurs services.
 
 | Source | Abonnements possibles | Prérequis |
 | --- | --- | --- |

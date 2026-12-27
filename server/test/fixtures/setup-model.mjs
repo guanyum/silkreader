@@ -38,10 +38,11 @@ globalThis.fetch = async (url, init) => {
   }
   if (url === 'https://auth.openai.com/.well-known/jwks.json') return Response.json({ keys: [publicJwk] })
   const deepseek = url === 'https://api.deepseek.com/responses'
+  const openai = url === 'https://api.openai.com/v1/responses'
   if (
     deepseek
       ? init.headers.authorization !== 'Bearer synthetic-deepseek-91ab'
-      : url !== 'https://api.openai.com/v1/responses' || init.headers.authorization !== 'Bearer test-access'
+      : !openai || !['Bearer test-access', 'Bearer synthetic-openai-67ab'].includes(init.headers.authorization)
   )
     throw Error('unexpected external request')
   const body = JSON.parse(init.body)

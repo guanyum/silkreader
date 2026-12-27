@@ -64,6 +64,8 @@ import { mediaFileResponse, mediaResponse } from './media-http-cache.js';
 import { diagnosticAction, diagnosticCounts, diagnosticPhase, diagnosticRequest, startPerfDiagnostics } from './perf-diagnostics.js';
 
 import { installModelSettings } from './model-settings.js';
+import { isService } from '../shared/ai-models.js';
+import type { AiCitation } from '../shared/ai-citations.js';
 import { installSetup, mayCollect, setupRequired, models } from './onboarding.js';
 if (!chatGPTAuthFile()) process.env.SILK_CHATGPT_AUTH_FILE = path.join(path.dirname(dbFile),'chatgpt','session.json');
 const postAiModel = createPostAiModel({models});
@@ -599,7 +601,10 @@ function aiSnapshotText(raw: string) {
 function aiConversationForPost(postId:number) {
   const conversation=db.prepare(`SELECT id,post_id AS postId,model,context_snapshot_json AS contextSnapshotJson,context_hash AS contextHash,created_at AS createdAt,updated_at AS updatedAt FROM ai_conversations WHERE post_id=?`).get(postId) as AiConversationRow|undefined;
   if(!conversation)return{conversation:null,messages:[]};
-  const messages=db.prepare(`SELECT id,sequence,role,content,status,error_message AS errorMessage,created_at AS createdAt FROM ai_messages WHERE conversation_id=? ORDER BY sequence`).all(conversation.id);
+  const messages=db.prepare(`SELECT id,sequence,role,content,status,error_message AS errorMessage,created_at AS createdAt,
+      citations_json FROM ai_messages WHERE conversation_id=? ORDER BY sequence`).all(conversation.id)
+    .map(({citations_json, ...message}) => typeof citations_json === 'string'
+      ? {...message, citations:json<AiCitation[]>(citations_json,[])} : message);
   return{conversation:{id:conversation.id,postId:conversation.postId,model:conversation.model,contextSnapshot:aiSnapshotText(conversation.contextSnapshotJson),contextHash:conversation.contextHash,createdAt:conversation.createdAt,updatedAt:conversation.updatedAt},messages};
 }
 
@@ -641,12 +646,14 @@ function beginAiTurn(row:Record<string,unknown>,prompt:string,model:string) {
   });
 }
 
-function finishAiTurn(messageId:number,status:Exclude<AiMessageStatus,'streaming'>,answer:string,error:string|null,checkpoint?:AiCompactionCheckpoint|null) {
+function finishAiTurn(messageId:number,status:Exclude<AiMessageStatus,'streaming'>,answer:string,error:string|null,checkpoint?:AiCompactionCheckpoint|null,citations?:AiCitation[]) {
   immediate(()=>{
     const stamp=nowIso();const content=truncateUnicode(answer,maxAiStoredAnswerChars).value;const errorMessage=error?truncateUnicode(error,1_000).value:null;
     const row=db.prepare(`SELECT conversation_id AS conversationId FROM ai_messages WHERE id=? AND role='assistant'`).get(messageId) as {conversationId:number}|undefined;
     if(!row)return;
-    const result=db.prepare(`UPDATE ai_messages SET content=?,status=?,error_message=?,updated_at=? WHERE id=? AND status='streaming'`).run(content,status,errorMessage,stamp,messageId);
+    const sources = citations?.filter(source => source.end === undefined || source.end <= content.length);
+    const result=db.prepare(`UPDATE ai_messages SET content=?,status=?,error_message=?,citations_json=?,updated_at=? WHERE id=? AND status='streaming'`)
+      .run(content,status,errorMessage,sources?.length ? JSON.stringify(sources) : null,stamp,messageId);
     if(result.changes && status==='completed' && content.trim())
       recordCompletedDialogue(db,row.conversationId);
     if(result.changes&&status==='completed'&&checkpoint!==undefined){
@@ -1968,7 +1975,7 @@ const articleReaderTranslation = new ArticleReaderTranslationService({
 app.get('/api/articles/:id/translation', c => {
   c.header('Cache-Control', 'no-store');
   try { const model = c.req.query('model'); if (model !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(model)) return c.json({error:'网页翻译模型无效'},400); const service=c.req.query('service');
-    if(service!==undefined && service!=='chatgpt' && service!=='deepseek')return c.json({error:'网页翻译服务无效'},400);
+    if(service!==undefined && !isService(service))return c.json({error:'网页翻译服务无效'},400);
     return c.json(articleReaderTranslation.snapshot(c.req.param('id'), model, service)); }
   catch (error) { const response = articleReaderTranslationErrorResponse(error); return c.json(response.body, response.status); }
 });
@@ -2767,7 +2774,12 @@ app.post('/api/ai/explain',async(c)=>{
         if(abort.signal.aborted)return;
         if('error' in event){finishAiTurn(turn.assistantMessageId,'failed',answer,event.error);persisted=true;await stream.writeSSE({data:JSON.stringify({error:event.error})});return;}
         if('delta' in event&&event.delta){answer+=event.delta;if(activeAiExplain?.requestId===requestId)activeAiExplain.answer=answer;await stream.writeSSE({data:JSON.stringify({delta:event.delta})});}
-        if('done' in event){finishAiTurn(turn.assistantMessageId,'completed',answer,null,event.checkpoint);persisted=true;await stream.writeSSE({data:JSON.stringify({done:true})});return;}
+        if('done' in event){
+          finishAiTurn(turn.assistantMessageId,'completed',answer,null,event.checkpoint,event.citations);
+          persisted=true;
+          await stream.writeSSE({data:JSON.stringify({done:true,citations:event.citations})});
+          return;
+        }
       }
     }catch{
       if(!persisted){const interrupted=abort.signal.aborted;finishAiTurn(turn.assistantMessageId,interrupted?'interrupted':'failed',answer,interrupted?'请求已中断':`${modelLabel} 调用失败`);persisted=true;}

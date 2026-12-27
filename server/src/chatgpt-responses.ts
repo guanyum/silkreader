@@ -1,5 +1,7 @@
 import { responseProviders } from './responses-provider.ts';
 import type { Service } from '../shared/ai-models.ts';
+import { SearchCitations, type Annotation } from './search-citations.ts';
+import type { AiCitation } from '../shared/ai-citations.ts';
 import { chatGPTCredential } from './chatgpt-auth.mjs';
 
 export const chatGPTAuthFile = (env: NodeJS.ProcessEnv = process.env) => env.SILK_CHATGPT_AUTH_FILE?.trim() ?? '';
@@ -17,11 +19,10 @@ export class ChatGPTResponseError extends Error {
 export type ChatGPTCompaction = { type: 'compaction'; encrypted_content: string; id?: string };
 export type ChatGPTUsage = { input_tokens?: number; output_tokens?: number; input_tokens_details?: {cached_tokens?: number}; output_tokens_details?: {reasoning_tokens?: number} };
 type ResponseItem = { status?: string; error?: unknown; type?: string; id?: string; encrypted_content?: string; content?: {type?: string; text?: string; annotations?: Annotation[]}[] };
-type Annotation = { type?: string; url?: string };
 type UpstreamError = { code?: string; param?: string; type?: string; message?: unknown };
-type ResponsesEvent = { type?: string; delta?: string; item?: ResponseItem; annotation?: Annotation; error?: UpstreamError; code?: string; param?: string;
+type ResponsesEvent = { type?: string; delta?: string; output_index?: number; content_index?: number; item?: ResponseItem; annotation?: Annotation; error?: UpstreamError; code?: string; param?: string;
   response?: { output?: ResponseItem[]; status?: string; error?: UpstreamError; usage?: ChatGPTUsage } };
-export type ChatGPTEvent = { delta: string } | { done: true; citations: string[]; compaction?: ChatGPTCompaction; usage?: ChatGPTUsage };
+export type ChatGPTEvent = { delta: string } | { done: true; citations: AiCitation[]; compaction?: ChatGPTCompaction; usage?: ChatGPTUsage };
 
 // Some providers return only "Model Not Exist", others combine missing IDs and
 // denied access in a single error. Never copy upstream details into a diagnostic.
@@ -42,7 +43,8 @@ function modelProblem(error?: UpstreamError, status?: number) {
 }
 
 function upstreamError(error?: UpstreamError, status?: number, retryHeader?: string | null) {
-  if (error?.code === 'subscription_sharing_usage_limit_exceeded' || status === 402) {
+  if (error?.code === 'subscription_sharing_usage_limit_exceeded' || status === 402
+    || error?.code === 'insufficient_quota' || error?.type === 'insufficient_quota') {
     return new ChatGPTResponseError('MODEL_QUOTA', 'ChatGPT 订阅用量已到上限，请在 ChatGPT 的用量页查看');
   }
   const problem = modelProblem(error, status);
@@ -114,18 +116,12 @@ export async function* streamResponses(input: {
   const search = Array.isArray(input.requestBody.tools) && input.requestBody.tools.some(tool =>
     adapter.searchTools(input.model).some(allowed=>allowed.type===tool?.type));
   let searchSucceeded = false;
-  const urls = new Set<string>(), items = new Map<string, ResponseItem>();
+  const citations = search ? new SearchCitations() : undefined;
+  const items = new Map<string, {item: ResponseItem; outputIndex: number}>();
   let compaction: ChatGPTCompaction | undefined;
   let emitted = false;
   let outputLength=0;
-  const collectCitation = (annotation?: Annotation) => {
-    if (annotation?.type !== 'url_citation' || !annotation.url || annotation.url.length > 2048 || urls.size >= 8) return;
-    try {
-      const url = new URL(annotation.url);
-      if (url.protocol === 'https:' && !url.username && !url.password) urls.add(url.href);
-    } catch { /* Ignore malformed citation URLs. */ }
-  };
-  const observeItem = (item?: ResponseItem) => {
+  const observeItem = (item?: ResponseItem, outputIndex = 0) => {
     if (!item?.type) return;
     if (!['message', 'reasoning', 'compaction'].includes(item.type) && !(search && item.type === 'web_search_call')) {
       throw new ChatGPTResponseError('MODEL_FAILED', 'ChatGPT 返回了当前操作未授权的工具事件');
@@ -135,8 +131,10 @@ export async function* streamResponses(input: {
       compaction = {type:'compaction', encrypted_content:item.encrypted_content, ...(item.id ? {id:item.id} : {})};
     }
     if (item.type === 'message') {
-      for (const part of item.content ?? []) for (const annotation of part.annotations ?? []) collectCitation(annotation);
-      if (item.content?.length) items.set(item.id ?? 'message-' + items.size, item);
+      item.content?.forEach((part, i) => {
+        for (const annotation of part.annotations ?? []) citations?.add(outputIndex, i, annotation);
+      });
+      if (item.content?.length) items.set(item.id ?? 'message-' + outputIndex, {item, outputIndex});
     }
   };
   try {
@@ -147,7 +145,7 @@ export async function* streamResponses(input: {
     const response = await request(adapter.url, {
       method:'POST', redirect:'error', signal, headers:{
         authorization:'Bearer ' + accessToken, 'content-type':'application/json', accept:'text/event-stream',
-      }, body:JSON.stringify({...input.requestBody, model:input.model, ...(provider==='chatgpt'?{store:false}:{}), stream:true}),
+      }, body:JSON.stringify({...input.requestBody, model:input.model, ...('store' in adapter ? {store:adapter.store} : {}), stream:true}),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
@@ -160,21 +158,29 @@ export async function* streamResponses(input: {
         emitted = true;
         outputLength+=event.delta.length;
         if(outputLength>1024*1024)throw new ChatGPTResponseError('INVALID_OUTPUT','ChatGPT 输出超过大小限制');
+        citations?.append(event.output_index, event.content_index, event.delta);
         yield {delta:event.delta};
       } else if (event.type === 'response.output_item.added' || event.type === 'response.output_item.done') {
-        observeItem(event.item);
+        observeItem(event.item, event.output_index);
       } else if (event.type === 'response.output_text.annotation.added' && search) {
-        collectCitation(event.annotation);
+        citations?.add(event.output_index, event.content_index, event.annotation);
       } else if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') {
         throw upstreamError(event.response?.error ?? event.error ?? event);
       } else if (event.type === 'response.completed') {
         if (event.response?.status && event.response.status !== 'completed') throw upstreamError(event.response.error);
-        for (const item of event.response?.output ?? []) observeItem(item);
+        event.response?.output?.forEach(observeItem);
         if (!emitted) {
-          const text = [...items.values()].flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text ?? '').join('');
+          let text = '';
+          for (const {item, outputIndex} of items.values()) {
+            item.content?.forEach((part, i) => {
+              if (part.type !== 'output_text' || !part.text) return;
+              citations?.append(outputIndex, i, part.text);
+              text += part.text;
+            });
+          }
           if (text) yield {delta:text};
         }
-        yield {done:true, citations:search && (provider==='chatgpt' || searchSucceeded) ? [...urls] : [], compaction, usage:event.response?.usage};
+        yield {done:true, citations:citations && (provider!=='deepseek' || searchSucceeded) ? citations.finish() : [], compaction, usage:event.response?.usage};
         return;
       }
     }

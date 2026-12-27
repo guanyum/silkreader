@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import {
   assignedTasks,
+  effortsFor,
   initialSelection,
   modelKey,
   modelTasks,
@@ -36,13 +37,22 @@ import { Button } from './ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from './ui/sheet'
 import { Select, SelectContent, SelectItem, SelectTrigger } from './ui/select'
 
-const labels: Record<Effort, string> = { none: '关闭', low: 'Low', high: 'High', max: 'Max' }
+const labels: Record<Effort, string> = {
+  none: '关闭思考', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max',
+}
 const group = 'divide-y overflow-hidden rounded-2xl border bg-card'
 const modelAction = 'grid size-11 shrink-0 place-items-center rounded-xl text-muted-foreground active:bg-muted disabled:opacity-50'
 const caption = 'mb-2 text-sm font-medium text-muted-foreground'
 const note = 'mt-2 text-xs leading-5 text-muted-foreground'
 const textbox = 'w-full min-w-0 rounded-xl border bg-card px-3 py-3 text-base'
 type Binding = { id: string; authorizeUrl: string }
+
+function modelError(message: string) {
+  const translated = t(message)
+  // The server prefixes shared model-ID errors with the name of the provider.
+  if (translated !== message) return translated
+  return message.replace(/^(OpenAI|ChatGPT|DeepSeek) (.+)$/, (_, provider, detail) => provider + ' ' + t(detail))
+}
 
 async function modelRequest<T>(body?: object, setup = false): Promise<T> {
   const response = await fetch(setup ? '/api/onboarding' : '/api/ai/models', {
@@ -77,7 +87,7 @@ export function ModelEditor(props: EditorProps) {
     const item = initialSelection(provider)
     if (setup) return assignments.conversation.provider === provider ? assignments.conversation : item
     const used = catalog.filter((other) => other.provider === provider && other.model === item.model)
-    const effort = (['low', ...services[provider].efforts] as Effort[]).find(
+    const effort = [item.effort, ...effortsFor(provider, item.model)].find(
       (level) => !used.some((other) => other.effort === level),
     )
     return effort ? { ...item, effort } : { ...item, model: '' }
@@ -89,17 +99,19 @@ export function ModelEditor(props: EditorProps) {
   )
   const [binding, setBinding] = useState<Binding>()
   const [secret, setSecret] = useState('')
-  const [retryKey, setRetryKey] = useState(false)
+  const [retryKeys, setRetryKeys] = useState<Partial<Record<Service, boolean>>>({})
   const [retryAuth, setRetryAuth] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const current = connections[draft.provider]
-  const deepseek = draft.provider === 'deepseek'
-  const mappedVersion = deepseek && deepseekVersions.get(draft.model)
+  const usesKey = draft.provider !== 'chatgpt'
+  const retryKey = !!retryKeys[draft.provider]
+  const efforts = effortsFor(draft.provider, draft.model)
+  const mappedVersion = draft.provider === 'deepseek' && deepseekVersions.get(draft.model)
   const duplicate =
     !setup && modelKey(draft) !== previousKey && catalog.some((item) => modelKey(item) === modelKey(draft))
-  const needsSecret = !current.configured || (deepseek ? retryKey : !!binding || retryAuth)
+  const needsSecret = !current.configured || (usesKey ? retryKey : !!binding || retryAuth)
   const promptForKey = retryKey && !secret.trim() && !busy
   const disabled = busy || duplicate || !validSelection(draft) || (!secret.trim() && needsSecret)
   const changesSharedModel = usedBy.length > 1 && modelKey(draft) !== previousKey
@@ -138,7 +150,7 @@ export function ModelEditor(props: EditorProps) {
         selection: draft,
         ...(!secret.trim()
           ? {}
-          : deepseek
+          : usesKey
             ? { apiKey: secret.trim() }
             : { id: binding?.id, callback: secret.trim() }),
       }
@@ -147,8 +159,8 @@ export function ModelEditor(props: EditorProps) {
       else props.finish(await modelRequest<ModelSettingsView>(input), original ? t('模型已更新') : t('模型已添加'))
     } catch (cause) {
       // An empty field normally reuses the saved key. A failed replacement must never do so implicitly.
-      if (deepseek && secret.trim()) setRetryKey(true)
-      if (!deepseek) {
+      if (usesKey && secret.trim()) setRetryKeys({ ...retryKeys, [draft.provider]: true })
+      if (!usesKey) {
         if (connect || binding) setRetryAuth(true)
         setBinding(undefined)
       }
@@ -216,8 +228,12 @@ export function ModelEditor(props: EditorProps) {
             value={draft.model}
             placeholder={services[draft.provider].model}
             maxLength={100}
+            dir="ltr"
             onChange={(e) => {
-              setDraft({ ...draft, model: e.target.value.trim() })
+              const model = e.target.value.trim()
+              const levels = effortsFor(draft.provider, model)
+              const effort = levels.includes(draft.effort) ? draft.effort : initialSelection(draft.provider).effort
+              setDraft({ ...draft, model, effort })
               setError('')
             }}
           />
@@ -226,26 +242,27 @@ export function ModelEditor(props: EditorProps) {
               ? t('请填写有效的模型 ID，思考强度请在下方选择。')
               : mappedVersion
                 ? t('当前官方映射为') + ' ' + mappedVersion + t('。实际版本可能随官方更新。')
-                : !deepseek && draft.model === services.chatgpt.model
+                : draft.model === services[draft.provider].model
                   ? modelName(draft.model)
                   : t('保存时验证自定义模型。')}
           </p>
         </div>
         <div>
           <p className={caption}>{t('思考强度')}</p>
-          {!deepseek ? (
+          {!usesKey ? (
             <p className={group + ' px-4 py-3 text-sm'}>
               Low<span className="ml-3 text-xs text-muted-foreground">{t('沿用 ChatGPT 订阅设置')}</span>
             </p>
           ) : (
-            <div className="flex rounded-xl bg-muted p-1">
-              {services[draft.provider].efforts.map((e) => (
+            <div className="flex flex-wrap rounded-xl bg-muted p-1">
+              {efforts.map((e) => (
                 <button
                   type="button"
                   key={e}
                   aria-pressed={e === draft.effort}
                   className={
-                    'min-h-9 flex-1 rounded-lg text-sm ' +
+                    'rounded-lg text-sm ' +
+                    (efforts.length > 4 ? 'min-h-11 grow basis-1/3 ' : 'min-h-9 flex-1 ') +
                     (draft.effort === e ? 'bg-card font-semibold shadow-sm' : 'text-muted-foreground')
                   }
                   onClick={() => {
@@ -259,8 +276,8 @@ export function ModelEditor(props: EditorProps) {
             </div>
           )}
         </div>
-        {deepseek ? (
-          <div>
+        {usesKey ? (
+          <div key={draft.provider}>
             <label htmlFor="model-key" className={caption + ' block'}>
               API Key{current.lastFour && ' · •••• ' + current.lastFour}
             </label>
@@ -270,6 +287,7 @@ export function ModelEditor(props: EditorProps) {
               type="password"
               autoComplete="new-password"
               autoCapitalize="off"
+              dir="ltr"
               spellCheck={false}
               aria-describedby="model-key-hint"
               required={needsSecret}
@@ -278,7 +296,7 @@ export function ModelEditor(props: EditorProps) {
                   ? t('请重新输入 API Key')
                   : current.configured
                     ? t('留空继续使用已保存的密钥')
-                    : t('粘贴 DeepSeek 官方 API Key')
+                    : draft.provider === 'openai' ? t('粘贴 OpenAI API Key') : t('粘贴 DeepSeek 官方 API Key')
               }
               maxLength={512}
               value={secret}
@@ -292,7 +310,9 @@ export function ModelEditor(props: EditorProps) {
                 ? t('请重新输入 API Key，验证通过后才会保存。')
                 : current.locked
                   ? t('无法解锁已保存的密钥。请恢复主密钥或重新填写。')
-                  : t('验证后加密保存。更换密钥会影响所有 DeepSeek 模型。')}
+                  : draft.provider === 'openai'
+                    ? t('验证后加密保存。更换密钥只影响 OpenAI API 模型。')
+                    : t('验证后加密保存。更换密钥会影响所有 DeepSeek 模型。')}
             </p>
             {promptForKey && current.configured && (
               <button
@@ -300,7 +320,7 @@ export function ModelEditor(props: EditorProps) {
                 className="min-h-11 text-sm font-medium text-primary"
                 onClick={() => {
                   setSecret('')
-                  setRetryKey(false)
+                  setRetryKeys({ ...retryKeys, [draft.provider]: false })
                   setError('')
                 }}
               >
@@ -378,7 +398,7 @@ export function ModelEditor(props: EditorProps) {
         )}
         {error && (
           <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">{t(error)}</p>
+            <p role="alert" className="text-sm text-destructive">{modelError(error)}</p>
             {!disabled && (
               <Button variant="outline" size="sm" onClick={() => void request()}>
                 {setup ? t('重试验证') : t('重试保存')}
@@ -401,7 +421,9 @@ export function ModelEditor(props: EditorProps) {
             <AlertDialogTitle>{t('确认更新模型设置？')}</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
               {changesSharedModel && usedBy.map((id) => t(modelTasks[id])).join('、') + t('将改用') + ' ' + draft.model + ' · ' + t(labels[draft.effort]) + '。'}
-              {changesConnection && (deepseek ? t('将更新所有 DeepSeek 模型的 API Key。') : t('将更新所有 ChatGPT 模型的授权。'))}
+              {changesConnection && (draft.provider === 'openai'
+                ? t('将更新所有 OpenAI API 模型的密钥。')
+                : usesKey ? t('将更新所有 DeepSeek 模型的 API Key。') : t('将更新所有 ChatGPT 模型的授权。'))}
               {changesConnection && providerTasks.length > 0 && t('连接变更会影响') + providerTasks.map((id) => t(modelTasks[id])).join('、') + '。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -420,7 +442,7 @@ export type ModelEditorState = { original?: Selection }
 function ModelLabel({ item, offline, usage }: { item: Selection; offline?: boolean; usage?: string }) {
   return (
     <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center whitespace-normal text-left leading-5">
-      <span className="font-medium wrap-anywhere max-[360px]:col-span-2">{item.model}</span>
+      <bdi dir="ltr" className="font-medium wrap-anywhere max-[360px]:col-span-2">{item.model}</bdi>
       <span className="col-start-1 row-start-2 mt-0.5 text-xs text-muted-foreground">
         {t(services[item.provider].label)} · {t(labels[item.effort])}
         {offline && <span className="ml-2 text-destructive">{t('待连接')}</span>}
@@ -454,9 +476,12 @@ function TaskModelSelect({
   const control = (exclude ? 'replacement-' : 'model-') + id
   const key = current && modelKey(current)
   const online = !current || view.connections[current.provider].configured
+  const showService = current && view.catalog.some(
+    (item) => item.model === current.model && item.provider !== current.provider,
+  )
   return (
     <div className="flex items-center justify-between gap-2">
-      <label htmlFor={control} className="shrink-0 pl-1 font-medium">
+      <label htmlFor={control} className="max-w-1/2 shrink-0 pl-1 font-medium wrap-anywhere">
         {t(modelTasks[id])}
       </label>
       <Select
@@ -471,11 +496,12 @@ function TaskModelSelect({
           aria-label={t(modelTasks[id])}
           className="min-h-11 min-w-0 gap-1.5 border-0 bg-muted/70 px-2.5 py-1.5 data-[size=default]:h-auto"
         >
-          <span className="min-w-0 whitespace-normal break-all text-right">
+          <span className="min-w-0 whitespace-normal text-end wrap-anywhere">
             {current ? (
               <>
-                {current.model}
-                <span className="ml-1.5 inline-block text-xs text-muted-foreground">
+                <bdi dir="ltr">{current.model}</bdi>
+                <span className={'text-xs text-muted-foreground ' + (showService ? 'block' : 'ms-1.5 inline-block')}>
+                  {showService && t(services[current.provider].label) + ' · '}
                   {t(labels[current.effort])}
                 </span>
               </>
@@ -498,7 +524,7 @@ function TaskModelSelect({
               <SelectItem
                 key={modelKey(item)}
                 value={modelKey(item)}
-                label={item.model + ' ' + t(labels[item.effort])}
+                label={[item.model, t(services[item.provider].label), t(labels[item.effort])].join(' · ')}
                 disabled={!available}
                 className="min-h-12 rounded-lg py-2 pl-3 data-selected:bg-muted [&>span]:min-w-0"
               >

@@ -26,10 +26,8 @@ export function mockResponses(handler) {
       appendFileSync(join(dir, 'media-requests'), String(url) + '\n')
       return new Response(null, { status: 404 })
     }
-    if (
-      url !== 'https://api.openai.com/v1/responses' ||
-      options.headers.authorization !== 'Bearer test-access'
-    )
+    const projectKey = dir && options.headers.authorization === 'Bearer synthetic-openai-search'
+    if (url !== 'https://api.openai.com/v1/responses' || (!projectKey && options.headers.authorization !== 'Bearer test-access'))
       throw Error('unexpected fixture request')
     const body = JSON.parse(options.body)
     let output
@@ -40,7 +38,7 @@ export function mockResponses(handler) {
       const payload = JSON.parse(
         prompt.split('<untrusted_conversation_json>\n')[1].split('\n</untrusted_conversation_json>')[0],
       )
-      output = await handler({ body, prompt, payload, signal: options.signal })
+      output = await handler({ body, prompt, payload, projectKey, signal: options.signal })
     }
     const events =
       typeof output === 'string'
@@ -56,9 +54,17 @@ export function mockResponses(handler) {
 const dir = process.env.SILK_CHAT_MOCK_DIR
 if (dir) {
   process.env.SILK_CHATGPT_AUTH_FILE = fixtureFile(dir)
-  mockResponses(async ({ body, prompt, payload, signal }) => {
+  mockResponses(async ({ body, prompt, payload, projectKey, signal }) => {
     const question = payload.user_question
     const live = body.tools?.[0]?.type === 'web_search'
+    if (question === 'inline search' && projectKey && live && body.store === false) {
+      const note = {type:'url_citation', url:'https://example.org/silk', title:'Silk', start_index:3, end_index:6}
+      return [
+        {type:'response.output_text.delta',delta:'依据 [1] 示例'},
+        {type:'response.output_text.annotation.added',annotation:note},
+        {type:'response.completed',response:{status:'completed'}},
+      ]
+    }
     appendFileSync(join(dir, 'invocations.jsonl'), JSON.stringify({ question, prompt, live, inputTypes: body.input.at(-1).content.map(item => item.type) }) + '\n')
     if (question.startsWith('hold:')) {
       while (!existsSync(join(dir, 'release-turn'))) await sleep(10, undefined, { signal })
