@@ -1,3 +1,4 @@
+import {recordApiPostFailure} from './x-api-post-retry.js';
 import {blockedAuthorsSql, xAuthorPostsSql, authorDirectory, authorPage, authorFallback, recordPostAuthor, xIdentity, xSubscriptionIdentity, validUserId} from './x-authors.js';
 import {machines,instanceRow,enabled as instanceEnabled,ownsLease,coolingReason,mayFetch,restartAuthorSource,onApiMessage,instanceRoutes,chooseInstance,socketIdentity,type Machine} from './collector-instances.js';
 import { collectorPolicy } from './collector-lifecycle.js';
@@ -45,6 +46,7 @@ import { db, dbFile, immediate, maintenanceMode, maintenanceActive } from './db.
 import { canRequestTranslation, isTranslationCandidate, isTranslationLanguage, normalizeLanguage, translationLanguages, translationSkipReasons, xPostLanguage } from '../shared/translation.js';
 import { appendAiSearchLinks, buildExplainPrompt, formatAiPostContext, normalizeAiPrompt, runServerModelExplain, type AiCompactionCheckpoint, type AiHistoryMessage } from './llm.js';
 import { aggregateMemberFilterPlan, getAggregate, getAggregates, getAggregateSnapshot, aggregateReadScope, aggregateMatchingCounts, aggregateCountsByKey, aggregateGroupQualityScores, isXPostId, matchingMembers, markAggregateRead, quotedXPostIdOf, rememberFollowUp, upgradeAggregateHeader, writeQuotedXPostId, type AggregateMemberFilters } from './aggregate.js';
+import { discussionPage } from './discussion-detail.js';
 import { refreshReaderTrees } from './reader-tree-index.js';
 import { parseContentFilter, contentFlags, contentFilterParams } from '../shared/reader-content-filter.js';
 import { recordCompletedDialogue, rememberReadableArticle, syncPostContent } from './reader-content-state.js';
@@ -933,10 +935,11 @@ function resolvedPostForFetch(xPostId:string) {
 }
 
 function sendPostFetch(client:SocketClient,xPostId:string,priority:'interactive'|'background'='interactive',forceOverwrite=false) {
-  if(!mayFetch(client.instanceId))return false;
+  if(!mayFetch(client.instanceId)){if(client.kind==='x-api')waitingForApi.add(client);return false}
   if(client.kind==='x-api'&&!client.ready)return
-  const runId=db.prepare('SELECT run_id FROM post_fetch_jobs WHERE x_post_id=?').get(xPostId)?.run_id
-  client.ws.send(JSON.stringify({type:'post.fetch.request',xPostId,priority,forceOverwrite,...client.kind==='x-api'?{runId}:{}}));
+  const job=db.prepare('SELECT run_id,requested_at FROM post_fetch_jobs WHERE x_post_id=?').get(xPostId)
+  const runId=job?.run_id
+  client.ws.send(JSON.stringify({type:'post.fetch.request',xPostId,priority,forceOverwrite,...client.kind==='x-api'?{runId,requestedAt:job?.requested_at}:{}}));
 }
 
 function sendArticleRefresh(client:SocketClient,task:NonNullable<ReturnType<typeof articleRefreshTask>>) {
@@ -948,14 +951,14 @@ function sendArticleRefresh(client:SocketClient,task:NonNullable<ReturnType<type
   client.ws.send(JSON.stringify({type:'article.fetch',...task}));
 }
 
-function pushPendingPostFetches(client:SocketClient) {
-  if(!mayFetch(client.instanceId))return false;
+function pushPendingPostFetches(client:SocketClient,queuedOnly=false) {
+  if(!mayFetch(client.instanceId)){if(client.kind==='x-api')waitingForApi.add(client);return false}
   const staleBefore=new Date(Date.now()-120_000).toISOString();
   db.prepare(`UPDATE post_fetch_jobs SET status='queued',updated_at=? WHERE status='fetching' AND updated_at<? AND collector_instance_id=?`).run(nowIso(),staleBefore,client.instanceId);
   const jobs=db.prepare(`SELECT r.run_key AS runKey,r.trigger_type AS triggerType,j.x_post_id AS xPostId,j.force_overwrite AS forceOverwrite,
       CASE WHEN j.manual_requested_at IS NOT NULL OR r.trigger_type='on_demand_article' THEN 'interactive' ELSE 'background' END AS priority
     FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id WHERE j.status IN ('queued','fetching') AND coalesce(j.collector_instance_id,1)=?
-    ORDER BY priority DESC,COALESCE(j.manual_requested_at,j.requested_at),j.x_post_id LIMIT 100`).all(client.instanceId) as Array<{runKey:string;triggerType:string;xPostId:string;forceOverwrite:number;priority:'interactive'|'background'}>;
+      AND (?=0 OR j.status='queued') ORDER BY priority DESC,COALESCE(j.manual_requested_at,j.requested_at),j.x_post_id LIMIT 100`).all(client.instanceId,+queuedOnly) as Array<{runKey:string;triggerType:string;xPostId:string;forceOverwrite:number;priority:'interactive'|'background'}>;
   for(const job of jobs){if(job.triggerType==='on_demand_article'){const task=articleRefreshTask(job.runKey);if(task)sendArticleRefresh(client,task);}else sendPostFetch(client,job.xPostId,job.priority,job.forceOverwrite===1);}
 }
 
@@ -1079,19 +1082,19 @@ function createAuthorRun(authorHandle:string,stamp:string,instanceId:number,scre
   return runId;
 }
 
-function failContextRun(runId:number|undefined,error:string,errorCode='CONTEXT_FETCH_FAILED') {
+function failContextRun(runId:number|undefined,error:string,errorCode='CONTEXT_FETCH_FAILED',detail:string|null=null,retryable=1,stage='browser',attempt=0) {
   if(!runId)return;
   const stamp=nowIso();
   const source=db.prepare(`SELECT id FROM crawl_run_sources WHERE run_id=? LIMIT 1`).get(runId) as {id:number}|undefined;
   if(source)db.prepare(`UPDATE crawl_run_sources SET status='failed',finished_at=? WHERE id=? AND status IN ('queued','running')`).run(stamp,source.id);
   db.prepare(`UPDATE crawl_runs SET status='failed',finished_at=? WHERE id=? AND status='running'`).run(stamp,runId);
-  db.prepare(`INSERT INTO crawl_events(run_id,run_source_id,occurred_at,severity,stage,error_code,message,retryable,retry_attempt) VALUES(?,?,?,'error','browser',?,?,1,0)`).run(runId,source?.id??null,stamp,errorCode,error);
+  db.prepare(`INSERT INTO crawl_events(run_id,run_source_id,occurred_at,severity,stage,error_code,message,technical_detail,retryable,retry_attempt) VALUES(?,?,?,'error',?,?,?,?,?,?)`).run(runId,source?.id??null,stamp,stage,errorCode,error,detail,retryable,attempt);
 }
 
 function postFetchStatus(xPostId:string) {
   const job=db.prepare(`SELECT collector_instance_id AS collectorInstanceId,status,last_error AS lastError,force_overwrite AS forceOverwrite FROM post_fetch_jobs WHERE x_post_id=?`).get(xPostId) as {collectorInstanceId:number;status:string;lastError:string|null;forceOverwrite:number}|undefined;
   if(job&&['queued','fetching'].includes(job.status))return{collectorInstanceId:job.collectorInstanceId,status:clients.has(Number(job.collectorInstanceId||1))?job.status:'waiting_collector',error:job.lastError,forceOverwrite:job.forceOverwrite===1};
-  if(job?.status==='failed')return{status:'failed',error:job.lastError,forceOverwrite:job.forceOverwrite===1};
+  if(job?.status==='failed'||job?.status==='deleted'||job?.status==='exhausted')return{status:'failed',error:job.lastError,forceOverwrite:job.forceOverwrite===1};
   const existing=resolvedPostForFetch(xPostId);
   if(existing)return readyPostPayload(existing);
   return{status:'idle',error:null,forceOverwrite:false};
@@ -1111,6 +1114,7 @@ function requestPostFetch(xPostId:string,forceOverwrite=false,instanceId=1,resol
         j.manual_requested_at AS manualRequestedAt,r.trigger_type AS triggerType
       FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id WHERE j.x_post_id=?`).get(xPostId) as
         {status:string;lastError:string|null;forceOverwrite:number;manualRequestedAt:string|null;triggerType:string|null}|undefined;
+    if(job?.status==='deleted'&&!forceOverwrite)return{response:{status:'failed',error:job.lastError,forceOverwrite:false}};
     if(job&&['queued','fetching'].includes(job.status)){
       if(Number(db.prepare('SELECT collector_instance_id FROM post_fetch_jobs WHERE x_post_id=?').get(xPostId)?.collector_instance_id||1)!==instanceId)return{response:{status:'busy',error:'其他实例正在补抓该帖，请等待完成'}}
       if(job.triggerType==='on_demand_article')return{response:{status:'busy',error:'该原帖正在刷新文章，请完成后再试'}};
@@ -1151,6 +1155,7 @@ function queueScheduledThreadFetches(runId:number,xPostIds:string[],instanceId=N
   const insert=db.prepare(`INSERT OR IGNORE INTO post_fetch_jobs(x_post_id,status,requested_at,updated_at,last_error,run_id,collector_instance_id) VALUES(?,'queued',?,?,NULL,?,?)`);
   const client=clients.get(instanceId);
   for(const xPostId of xPostIds){
+    if(!apiPostDue(instanceId,xPostId,stamp))continue;
     const result=insert.run(xPostId,stamp,stamp,runId,instanceId);
     if(result.changes&&client)sendPostFetch(client,xPostId,'background');
   }
@@ -1186,6 +1191,11 @@ function rememberReferences(keys:string[],instanceId:number,runId:number){
   return refs;
 }
 
+function apiPostDue(iid:number,id:string,stamp:string) {
+  return !db.prepare(`SELECT 1 FROM x_api_post_retry WHERE collector_instance_id=? AND x_post_id=?
+    AND (stopped IS NOT NULL OR retry_at>?)`).get(iid,id,stamp)
+}
+
 function queueAutomaticOriginalFetches(xPostIds:string[],maximumPending=20,instanceId=1) {
   if(!xPostIds.length||!instanceEnabled(instanceId))return [];
   const systemRun=db.prepare(`SELECT id FROM crawl_runs WHERE run_key='system-context-posts'`).get() as {id:number}|undefined;
@@ -1200,6 +1210,7 @@ function queueAutomaticOriginalFetches(xPostIds:string[],maximumPending=20,insta
     seen.add(xPostId);
     const existing=db.prepare("SELECT extractor_version AS extractorVersion,CASE WHEN json_valid(raw_capture_json) THEN json_extract(raw_capture_json,'$.extractionMethod') END AS extractionMethod FROM posts WHERE x_post_id=?").get(xPostId) as {extractorVersion:string;extractionMethod:string|null}|undefined;
     if(existing&&existing.extractorVersion!=='quoted-snapshot'&&existing.extractionMethod!=='repost_original')continue;
+    if(!apiPostDue(instanceId,xPostId,stamp))continue;
     const job=db.prepare(`SELECT status,updated_at AS updatedAt FROM post_fetch_jobs WHERE x_post_id=?`).get(xPostId) as {status:string;updatedAt:string}|undefined;
     if(job){
       if(job.status!=='failed'||!Number.isFinite(Date.parse(job.updatedAt))||Date.parse(job.updatedAt)>retryBefore)continue;
@@ -1409,6 +1420,7 @@ function ingestContextPost(input:Record<string,unknown>,instanceId=1) {
       db.prepare(`UPDATE crawl_run_sources SET status='success',started_at=COALESCE(started_at,?),finished_at=?,screens_processed=?,observed_count=?,unique_new_count=?,duplicate_count=?,visible_count=? WHERE run_id=?`).run(stamp,stamp,screensProcessed,observedCount,insertedCount,observedCount-insertedCount,observedCount,run.id);
       db.prepare(`UPDATE crawl_runs SET status='success',finished_at=? WHERE id=?`).run(stamp,run.id);
     }
+    db.prepare('DELETE FROM x_api_post_retry WHERE collector_instance_id=? AND x_post_id=?').run(instanceId,requestedId);
     db.prepare(`UPDATE post_fetch_jobs SET status='success',updated_at=?,last_error=NULL,manual_requested_at=NULL WHERE x_post_id=?`).run(stamp,requestedId);
     const keys=[item.xPostId!,...acceptedPosts.map(p=>p.xPostId)];
     if(replyParentStored)keys.push(replyParent!.xPostId!);
@@ -2361,6 +2373,28 @@ app.get('/api/posts/youtube/:videoId',c=>{
   return post?c.json({post:publicPost(post),threadPosts:[]}):c.json({error:'视频已不可用'},404);
 });
 
+// Local-only discussion lookup. Opening a detail never queues an upstream
+// request. Missing roots are returned as placeholders for explicit fetching.
+app.get('/api/posts/x/:xPostId/discussion',c=>{
+  const key=c.req.param('xPostId');
+  const {before,after}=c.req.query();
+  if(!isXPostId(key) || (before!==undefined && after!==undefined) ||
+     (before!==undefined && !isXPostId(before)) || (after!==undefined && !isXPostId(after)))
+    return c.json({error:'X 帖子 ID 无效'},400);
+  const page=discussionPage(db,key,before?{direction:'before',anchor:before}:after?{direction:'after',anchor:after}:undefined);
+  if(!page)return c.json({error:'帖子不存在'},404);
+  const ids=page.members.flatMap(m=>m.id==null?[]:[m.id]);
+  const rows=ids.length?db.prepare(`${postSelect} WHERE p.id IN (${ids.map(()=>'?').join(',')})`).all(...ids):[];
+  // Parents are first-class rows here. Do not fetch or duplicate the parent
+  // payload for every reply, especially across a page boundary.
+  const hydrated=new Map(attachQuoteTranslations(db,rows).map(row=>[Number(row.id),publicPostBase(row)]));
+  const posts=page.members.map(m=>({
+    ...((m.id!=null?hydrated.get(m.id):null)??{missing:true,xPostId:m.key}),
+    treeParentKey:m.parent,treeDepth:m.depth,treeReadable:m.readable,
+  }));
+  return c.json({key:page.key,before:page.before,after:page.after,posts});
+});
+
 app.get('/api/posts/x/:xPostId',(c)=>{
   const xPostId=c.req.param('xPostId');
   if(!/^\d{1,30}$/.test(xPostId))return c.json({error:'X 帖子 ID 无效'},400);
@@ -2461,25 +2495,50 @@ function serviceKeywordWork() {
   for(const queue of searches.values())queue.update()
   for(const client of clients.values())if(client.ready&&ownsLease(client))serviceBackfill(client)
 }
+// Entries submitted during a quota cooldown may already be queued. Resume
+// once on the same lease, without resending the active jobs on every poll.
+const waitingForApi = new WeakSet<Machine>()
 function serviceBackfill(client:Machine){
+  if(client.kind==='x-api' && !mayFetch(client.instanceId)){waitingForApi.add(client);return}
+  if(waitingForApi.delete(client))pushPendingPostFetches(client,true)
   const systemRun=Number(db.prepare("SELECT id FROM crawl_runs WHERE run_key='system-context-posts'").get()?.id);
   if(!systemRun)return;
   // In-flight jobs and failed jobs in cooldown must not occupy the first
   // 30 slots. Never reassign another collector's failed job.
-  const refs=db.prepare(`SELECT b.rowid AS ref_id,b.x_post_id,b.own_capture,j.status
+  const refs=db.prepare(`SELECT b.rowid AS ref_id,b.x_post_id,b.own_capture,j.status,j.collector_instance_id AS owner,t.stopped
     FROM x_instance_backfill b LEFT JOIN post_fetch_jobs j ON j.x_post_id=b.x_post_id
-    WHERE b.collector_instance_id=? AND (b.own_capture=1 OR j.status IS NULL OR j.status='success'
+    LEFT JOIN x_api_post_retry t ON t.collector_instance_id=b.collector_instance_id AND t.x_post_id=b.x_post_id
+    WHERE b.collector_instance_id=? AND (t.retry_at IS NULL OR t.retry_at<=? OR j.status='success')
+      AND (b.own_capture=1 OR j.status IS NULL OR j.status IN ('success','deleted','exhausted') OR t.stopped IS NOT NULL
+      OR (j.status='failed' AND j.collector_instance_id<>b.collector_instance_id AND ?=1 AND EXISTS (
+        SELECT 1 FROM x_api_post_retry other WHERE other.collector_instance_id=j.collector_instance_id AND other.x_post_id=j.x_post_id))
       OR (j.status='failed' AND COALESCE(j.collector_instance_id,1)=b.collector_instance_id AND j.updated_at<?))
-    ORDER BY b.rowid LIMIT 30`).all(client.instanceId,new Date(Date.now()-automaticOriginalRetryMs).toISOString());
+    ORDER BY b.rowid LIMIT 30`).all(client.instanceId,nowIso(),+(client.kind==='x-api'),new Date(Date.now()-automaticOriginalRetryMs).toISOString());
   for(const ref of refs){
     const xid=String(ref.x_post_id);
-    if(ref.own_capture) {
+    // Each account needs its own recorded reference. Only reuse a completed
+    // queue slot. A target explicitly reported deleted remains stopped.
+    const independent=!ref.stopped && client.kind==='x-api' && ref.owner!==client.instanceId &&
+      (ref.status==='failed'||ref.status==='exhausted') &&
+      db.prepare('SELECT 1 FROM x_api_post_retry WHERE collector_instance_id=? AND x_post_id=?').get(ref.owner,xid)
+    if(!independent && (ref.stopped||ref.status==='deleted'||ref.status==='exhausted')){
+      db.prepare('DELETE FROM x_instance_backfill WHERE rowid=?').run(ref.ref_id);
+      continue;
+    }
+    const existing=db.prepare("SELECT extractor_version,CASE WHEN json_valid(raw_capture_json) THEN json_extract(raw_capture_json,'$.extractionMethod') END AS method FROM posts WHERE x_post_id=?").get(xid)
+    const complete=existing&&existing.extractor_version!=='quoted-snapshot'&&existing.method!=='repost_original'
+    if(ref.own_capture || (independent && !complete)) {
       if(Number(db.prepare("SELECT count(*) AS n FROM post_fetch_jobs WHERE run_id=? AND status IN ('queued','fetching') AND COALESCE(collector_instance_id,1)=?").get(systemRun,client.instanceId)?.n)>=20)break;
-      queueScheduledThreadFetches(systemRun,[xid],client.instanceId);
-    }else queueAutomaticOriginalFetches([xid],20,client.instanceId);
-    const existing=db.prepare("SELECT extractor_version,CASE WHEN json_valid(raw_capture_json) THEN json_extract(raw_capture_json,'$.extractionMethod') END AS method FROM posts WHERE x_post_id=?").get(xid);
-    if(ref.status==='success'||(ref.own_capture&&db.prepare('SELECT 1 FROM post_fetch_jobs WHERE x_post_id=?').get(xid))||
-      (existing&&existing.extractor_version!=='quoted-snapshot'&&existing.method!=='repost_original'))
+      if(independent){
+        const stamp=nowIso()
+        const queued=db.prepare(`UPDATE post_fetch_jobs SET status='queued',requested_at=?,updated_at=?,last_error=NULL,
+          run_id=?,force_overwrite=0,collector_instance_id=?,manual_requested_at=NULL
+          WHERE x_post_id=? AND collector_instance_id=? AND status IN ('failed','exhausted')`)
+          .run(stamp,stamp,systemRun,client.instanceId,xid,ref.owner)
+        if(queued.changes)sendPostFetch(client,xid,'background')
+      }else queueScheduledThreadFetches(systemRun,[xid],client.instanceId)
+    }else if(!complete)queueAutomaticOriginalFetches([xid],20,client.instanceId)
+    if(ref.status==='success'||complete||(ref.own_capture&&db.prepare('SELECT 1 FROM post_fetch_jobs WHERE x_post_id=?').get(xid)))
       db.prepare('DELETE FROM x_instance_backfill WHERE rowid=?').run(ref.ref_id);
   }
 }
@@ -3046,6 +3105,7 @@ app.get('/api/runs/:id',(c)=>{
 });
 
 function resumeJobs(client:SocketClient){
+  waitingForApi.delete(client)
   queueMissingTimelineRoots();pushPendingPostFetches(client);pushPendingAuthorFetches(client)
 }
 function ownsTask(m:Machine,type:'post'|'author',target:unknown,runId:unknown){
@@ -3112,7 +3172,12 @@ app.post('/api/v1/collector',async(c,next)=>{
   try{const input=await c.req.json<Record<string,unknown>>();diagnosticAction(input.action,{results:Array.isArray(input.results)?input.results.length:0});let result:unknown;
     const act=String(input.action)
     if(!ownsLease(auth))return c.json({error:'collector lease invalid'},401)
-    if(auth.kind==='x-api'&&!auth.ready&&act!=='article.fail'&&act!=='apiFailure'&&!(act==='apiPage'&&input.recoveryStatus===401))return c.json({error:'X 账号未授权'},409)
+    // A continuation or supplement may lose authorization after the primary read.
+    // Only finish requests already dispatched on this lease, never start new work.
+    const finishingPost=auth.kind==='x-api' && !auth.ready && act==='ingestContextPost' && typeof input.requestedAt==='string' &&
+      db.prepare("SELECT 1 FROM post_fetch_jobs WHERE x_post_id=? AND requested_at=? AND status='fetching' AND collector_instance_id=?")
+        .get(String(input.xPostId),input.requestedAt,auth.instanceId)
+    if(auth.kind==='x-api'&&!auth.ready&&!finishingPost&&act!=='failContextPost'&&act!=='failAuthorFetch'&&act!=='article.fail'&&act!=='apiFailure'&&!(act==='apiPage'&&input.recoveryStatus===401))return c.json({error:'X 账号未授权'},409)
     if(['apiPlan','apiCheck','apiPage','apiFailure'].includes(act)){
       if(auth.kind!=='x-api')return c.json({error:'采集器类型无效'},403)
       if(act==='apiPlan'&&!mayCollect(auth.instanceId))return c.json({sources:[]})
@@ -3121,6 +3186,9 @@ app.post('/api/v1/collector',async(c,next)=>{
     if(['ingestAuthorPosts','failAuthorFetch'].includes(act)&&!ownsTask(auth,'author',input.authorHandle,input.runId))return c.json({error:'作者任务已失效'},409)
     if(['ingestContextPost','failContextPost'].includes(act)&&!ownsTask(auth,'post',input.xPostId,input.runId)&&
        !(auth.instanceId===1&&act==='ingestContextPost'&&input.runId==null&&!db.prepare('SELECT 1 FROM post_fetch_jobs WHERE x_post_id=?').get(String(input.xPostId))))return c.json({error:'帖子任务已失效'},409)
+    if(auth.kind==='x-api'&&['ingestContextPost','failContextPost'].includes(act)&&input.requestedAt!=null&&
+       input.requestedAt!==db.prepare('SELECT requested_at FROM post_fetch_jobs WHERE x_post_id=?').get(String(input.xPostId))?.requested_at)
+       return c.json({error:'帖子任务已失效'},409)
     if(['article.capture','article.fail'].includes(act)&&!db.prepare("SELECT 1 FROM crawl_runs WHERE run_key=? AND collector_instance_id=? AND trigger_type='on_demand_article'").get(String(input.taskId),auth.instanceId))return c.json({error:'文章任务已失效'},409)
     switch(input.action){
     case'article.capture':result=articleRefreshJobs.capture({...input,ownerId:auth.ownerId});break;
@@ -3135,13 +3203,39 @@ app.post('/api/v1/collector',async(c,next)=>{
     case'failAuthorFetch':{const authorHandle=typeof input.authorHandle==='string'?normalizeAuthorHandle(input.authorHandle):null;if(!authorHandle)throw new Error('作者标识无效');const error=typeof input.error==='string'?truncateUnicode(input.error,1000).value:'作者时间线抓取失败';result=failAuthorFetch(authorHandle,error,asInt(input.runId));break;}
     case'failContextPost':{
       const xPostId=typeof input.xPostId==='string'&&/^\d{1,30}$/.test(input.xPostId)?input.xPostId:null;if(!xPostId)throw new Error('X 帖子 ID 无效');
-      const error=typeof input.error==='string'?truncateUnicode(input.error,1000).value:'帖子线程抓取失败';
-      const job=db.prepare(`SELECT j.run_id AS runId,r.trigger_type AS triggerType,p.id AS postId FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id LEFT JOIN posts p ON p.x_post_id=j.x_post_id WHERE j.x_post_id=?`).get(xPostId) as {runId:number|null;triggerType:string|null;postId:number|null}|undefined;
-      if(job?.triggerType==='on_demand_article')throw new Error('文章任务必须使用独立回调');
-      const stamp=nowIso();db.prepare(`UPDATE post_fetch_jobs SET status='failed',updated_at=?,last_error=?,manual_requested_at=NULL WHERE x_post_id=?`).run(stamp,error,xPostId);
-      if(job?.triggerType==='scheduled'&&job.runId){
-        db.prepare(`INSERT INTO crawl_events(run_id,post_id,occurred_at,severity,stage,error_code,message,retryable,retry_attempt) VALUES(?,?,?,'warning','browser','SCHEDULED_THREAD_FETCH_FAILED',?,1,0)`).run(job.runId,job.postId??null,stamp,error);
-      }else failContextRun(job?.runId??undefined,error);
+      immediate(()=>{
+        const job=db.prepare(`SELECT j.run_id AS runId,r.trigger_type AS triggerType,p.id AS postId,
+            j.manual_requested_at AS manual
+          FROM post_fetch_jobs j LEFT JOIN crawl_runs r ON r.id=j.run_id LEFT JOIN posts p ON p.x_post_id=j.x_post_id
+          WHERE j.x_post_id=? AND j.status IN ('queued','fetching') AND COALESCE(j.collector_instance_id,1)=?`).get(xPostId,auth.instanceId) as
+          {runId:number|null;triggerType:string|null;postId:number|null;failures:number;unavailable:number;retryAt:string|null;status:string|null;manual:string|null}|undefined;
+        if(!job)throw new Error('帖子任务已失效');
+        if(job.triggerType==='on_demand_article')throw new Error('文章任务必须使用独立回调');
+        const stamp=nowIso();
+        if(auth.kind==='x-api'){
+          const result=recordApiPostFailure(db,auth.instanceId,xPostId,input.diagnostic,stamp,job.manual!=null)
+          const status=result.status
+          const retryable=+(status==='failed')
+          db.prepare(`UPDATE post_fetch_jobs SET status=?,updated_at=?,last_error=?,manual_requested_at=NULL
+            WHERE x_post_id=?`).run(status,stamp,result.message,xPostId)
+          // The shared background run is hidden from history. Surface a warning on
+          // the originating run without changing that run's success or watermark.
+          const origin=job.manual==null && job.triggerType!=='scheduled' ? db.prepare(`
+            SELECT b.run_id FROM x_instance_backfill b JOIN crawl_runs r ON r.id=b.run_id
+            WHERE b.collector_instance_id=? AND b.x_post_id=? AND r.collector_instance_id=b.collector_instance_id
+              AND r.run_key<>'system-context-posts' ORDER BY b.run_id DESC LIMIT 1`).get(auth.instanceId,xPostId) : null
+          if(!retryable)db.prepare('DELETE FROM x_instance_backfill WHERE x_post_id=? AND collector_instance_id=?').run(xPostId,auth.instanceId)
+          const visibleRun=job.triggerType==='scheduled'?job.runId:origin?.run_id
+          if(visibleRun){
+            db.prepare(`INSERT INTO crawl_events(run_id,post_id,occurred_at,severity,stage,error_code,message,technical_detail,retryable,retry_attempt)
+              VALUES(?,?,?,'warning','collector',?,?,?,?,?)`)
+              .run(visibleRun,job.postId??null,stamp,origin?'CONTEXT_FETCH_FAILED':'SCHEDULED_THREAD_FETCH_FAILED',
+                result.message,result.detail,retryable,result.failures)
+          }else failContextRun(job.runId??undefined,result.message,undefined,result.detail,retryable,'collector',result.failures)
+          return
+        }
+        throw new Error('采集器类型无效');
+      });
       result={failed:true};break;
     }
     default:return c.json({error:'未知 action'},400);

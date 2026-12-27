@@ -84,6 +84,12 @@ export function installCollectorSchema(db: DatabaseSync) {
       progress_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
       retry_at INTEGER, reason TEXT
     );
+    CREATE TABLE IF NOT EXISTS x_api_post_retry(
+      collector_instance_id INTEGER NOT NULL REFERENCES collector_instances(id) ON DELETE CASCADE,
+      x_post_id TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0, unavailable INTEGER NOT NULL DEFAULT 0,
+      retry_at TEXT, stopped TEXT CHECK(stopped IN ('deleted','exhausted')),
+      PRIMARY KEY(collector_instance_id,x_post_id)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS x_api_pending(
       source_id INTEGER NOT NULL REFERENCES crawl_sources(id) ON DELETE CASCADE,
       source_version INTEGER NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL,

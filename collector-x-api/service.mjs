@@ -4,8 +4,35 @@ import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { credentials } from './auth.mjs'
-import { client } from './x.mjs'
+import { ApiError, client, validId } from './x.mjs'
+import { diagnosis, httpError } from './errors.mjs'
 import { searchCapture } from './article.mjs'
+
+// The Server waits 55s for this RPC. Include token refresh, backoff and all
+// attempts in one deadline and leave time to deliver the reply.
+export async function lookupAuthor(api, read, handle) {
+  const controller = new AbortController()
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new ApiError('查询 X 作者超时，请稍后重试', 408)
+      controller.abort(error)
+      reject(error)
+    }, 48_000)
+  })
+  try {
+    return await Promise.race([read(() => api.user(handle, controller.signal)), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function authorError(e) {
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') return '查询 X 作者超时，请稍后重试'
+  if (e instanceof ApiError || ['等待 X API 恢复请求', '请重新授权 X 账号', 'X 授权未完成，请检查应用、回调地址和授权状态'].includes(e.message))
+    return e.message
+  return 'X 作者查询请求失败，请稍后重试'
+}
 
 export function service(env = process.env, transport = fetch) {
   const token = env.COLLECTOR_X_API_TOKEN
@@ -35,6 +62,7 @@ export function service(env = process.env, transport = fetch) {
       api,
       running = false,
       retryAfter = 0,
+      cooldownStatus,
       timer,
       last = Date.now(),
       flush,
@@ -53,20 +81,29 @@ export function service(env = process.env, transport = fetch) {
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(25000),
       })
+      if (response.status === 409 && ['ingestContextPost','failContextPost'].includes(payload.action)) {
+        const body = await response.json().catch(() => null)
+        if (body?.error === '帖子任务已失效') return
+      }
       if (!response.ok) throw Error('Server 拒绝采集结果 (' + response.status + ')')
       return response.json()
     }
+    function applyGate(e) {
+      if (e.status === 401) cred.expired()
+      if (e.status !== 402 && e.status !== 429) return
+      cooldownStatus = e.status
+      const now = Date.now()
+      retryAfter = Math.max(retryAfter, e.status === 402 ? Math.max(Number(e.retryAt) || 0, now + 3600000) :
+        e.retryAt > now ? e.retryAt : now + 900000)
+      send({type:'api.limit', status:e.status, retryAt:retryAfter})
+    }
     async function read(action, attempts = 3) {
-      if (Date.now() < retryAfter) throw Error('等待 X API 恢复请求')
+      if (Date.now() < retryAfter) throw httpError(cooldownStatus, retryAfter)
       for (let i = 0; i < attempts; i++) {
         try {
           return await action()
         } catch (e) {
-          if (e.status === 401) cred.expired()
-          if (e.status === 402) retryAfter = Math.max(retryAfter,Number(e.retryAt)||0,Date.now() + 60 * 60_000)
-          if (e.status === 429) retryAfter = Math.max(retryAfter,e.retryAt > Date.now() ? e.retryAt : Date.now() + 15 * 60_000)
-          if (e.status === 402 || e.status === 429)
-            send({type:'api.limit',status:e.status,retryAt:retryAfter})
+          applyGate(e)
           if (i + 1 === attempts || (e.status && e.status < 500) || ws.readyState !== 1) throw e
           await new Promise((r) => setTimeout(r, 500 * (i + 1)))
         }
@@ -91,13 +128,26 @@ export function service(env = process.env, transport = fetch) {
               // A failure here must not replay the timeline or drop its results.
               if (source.pendingIds?.length) {
                 try {
-                  page.recovered = await read(() => api.recover(source.pendingIds), 1)
-                  page.attemptedIds = source.pendingIds
+                  const result = await read(() => api.lookupBatch(source.pendingIds, true), 1)
+                  page.recovered = result.items
+                  // Spend a pending event's budget only on an actual content result.
+                  page.attemptedIds = source.pendingIds.filter(id => {
+                    const failure = result.failures.get(id)
+                    return !failure || (failure.httpStatus === 200 &&
+                      (failure.scoped || ['response_parse_failed','missing','dependency_missing'].includes(failure.reason)))
+                  })
+                  if (result.gate) {
+                    applyGate(result.gate)
+                    page.recoveryStatus = result.gate.status
+                    page.recoveryRetryAt = retryAfter
+                    page.recoveryError = result.gate.message
+                  } else if (page.attemptedIds.length !== source.pendingIds.length) {
+                    page.recoveryError = '部分补查请求暂不可用，已保留重试次数'
+                  }
                 } catch (e) {
                   page.recoveryStatus = e.status
                   page.recoveryRetryAt = retryAfter
                   page.recoveryError = e.status ? e.message : '补查时网络请求失败'
-                  if (e.status === 403 || e.status === 404) page.attemptedIds = source.pendingIds
                 }
               }
               const result = await write({
@@ -137,33 +187,38 @@ export function service(env = process.env, transport = fetch) {
       const requests = [...batch.values()].slice(0, 100)
       for (const m of requests) batch.delete(m.xPostId)
       if (batch.size) flush = setTimeout(() => lookupBatch().catch(() => ws.close()), 80)
-      let items = [],
-        reason
+      const ids = requests.map(r => r.xPostId).filter(validId)
+      let result, error
       try {
-        items = await read(() => api.lookup(requests.map((r) => r.xPostId)))
+        if (ids.length) result = await read(() => api.lookupBatch(ids))
       } catch (e) {
-        reason = e.message
+        error = diagnosis(e)
       }
-      for (const { xPostId, runId } of requests) {
-        const observation = items.find((p) => p.xPostId === xPostId)
-        if (!observation) {
-          await write({
-            action: 'failContextPost',
-            xPostId,
-            runId,
-            error: reason || '未返回该帖，可能已删除或不可见',
-          })
-          continue
-        }
-        let threadReplies = []
-        if (observation.replyCount) {
-          try {
-            threadReplies = await read(() => api.continuations(observation))
-          } catch {
-            /* An unavailable continuation must not discard a valid root. */
+      if (result?.gate && result.gate.status !== 401) applyGate(result.gate)
+      try {
+        for (const { xPostId, runId, requestedAt } of requests) {
+          const observation = result?.items.find(p => p.xPostId === xPostId)
+          if (!observation) {
+            const failure = result?.failures.get(xPostId) || error || {stage:'lookup',reason:'invalid_id'}
+            await write({
+              action: 'failContextPost', xPostId, runId, requestedAt,
+              error: 'X API 未能补抓该帖',
+              diagnostic: { targetXPostId:xPostId, ...failure },
+            })
+            continue
           }
+          let threadReplies = []
+          if (observation.replyCount && !result.gate && cred.status().authStatus === 'authorized') {
+            try {
+              threadReplies = await read(() => api.continuations(observation))
+            } catch {
+              /* An unavailable continuation must not discard a valid root. */
+            }
+          }
+          await write({ action: 'ingestContextPost', xPostId, observation, threadReplies, runId, requestedAt })
         }
-        await write({ action: 'ingestContextPost', xPostId, observation, threadReplies, runId })
+      } finally {
+        if (result?.gate?.status === 401) applyGate(result.gate)
       }
     }
     async function handle(m) {
@@ -182,8 +237,15 @@ export function service(env = process.env, transport = fetch) {
           transport,
           notify: status,
         })
-        api = client(cred.access, (url, options) => {
-          if (Date.now() < retryAfter) throw Error('等待 X API 恢复请求')
+        api = client(async (...args) => {
+          try {
+            return await cred.access(...args)
+          } catch (error) {
+            if (cred.status().authStatus === 'reauth') throw httpError(401)
+            throw error
+          }
+        }, (url, options) => {
+          if (Date.now() < retryAfter) throw httpError(cooldownStatus, retryAfter)
           return transport(url, options)
         })
         status(cred.status())
@@ -202,10 +264,10 @@ export function service(env = process.env, transport = fetch) {
       if (!cred) return
       if (m.type === 'api.rpc') {
         try {
-          const data = m.step === 'user' ? await read(() => api.user(m.handle)) : await cred.oauth(m)
+          const data = m.step === 'user' ? await lookupAuthor(api, read, m.handle) : await cred.oauth(m)
           send({ type: 'api.reply', id: m.id, data })
         } catch (e) {
-          send({ type: 'api.reply', id: m.id, error: e.message })
+          send({ type: 'api.reply', id: m.id, error: m.step === 'user' ? authorError(e) : e.message })
         }
         return
       }
@@ -222,12 +284,9 @@ export function service(env = process.env, transport = fetch) {
           try {
             observation = await read(() => api.article(postXId, articleId))
           } catch (e) {
-            const httpStatus = e.status || (Date.now() < retryAfter ? 429 : undefined)
-            return await write({ action: 'article.fail', ...task, diagnostic: {
-              stage: 'response_parse', httpStatus,
-              reason: httpStatus === 422 ? 'capture_rejected' : httpStatus === 404 ? 'target_missing' :
-                httpStatus === 401 ? 'login_required' : 'network_error',
-            } })
+            const diagnostic = diagnosis(e, e.httpStatus === 200 ? 'response_parse' : 'response_wait')
+            if (diagnostic.reason === 'deleted') diagnostic.reason = 'target_missing'
+            return await write({ action: 'article.fail', ...task, diagnostic })
           }
           await write({ action: 'article.capture', ...task, observation })
         } finally {
@@ -252,7 +311,7 @@ export function service(env = process.env, transport = fetch) {
           await write({
             action: 'failAuthorFetch',
             authorHandle: m.authorHandle,
-            error: e.message,
+            error: authorError(e),
             runId: m.runId,
           })
         } finally {

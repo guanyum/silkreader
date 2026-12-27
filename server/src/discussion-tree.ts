@@ -4,7 +4,7 @@ export type DiscussionLink = { key:string; parent:string|null; time?:string; id?
 export type CardMember = { key:string; parent:string|null; depth:number; position:number };
 export type DiscussionCard = { key:string; members:CardMember[]; sharedRoot:boolean };
 
-export function cutDiscussionTrees(links:DiscussionLink[]):DiscussionCard[] {
+export function cutDiscussionTrees(links:DiscussionLink[], splitCards=true):DiscussionCard[] {
   const nodes=new Map(links.map(link=>[link.key,{...link}]));
   for(const {parent} of links)if(parent&&!nodes.has(parent))nodes.set(parent,{key:parent,parent:null});
   // Broken upstream data can contain cycles. Break each at a stable key,
@@ -37,7 +37,7 @@ export function cutDiscussionTrees(links:DiscussionLink[]):DiscussionCard[] {
   // Never open a continuation for a tail consisting only of context.
   // Each ancestor is visited at most once, even for very deep branches.
   const hasMemberBelow=new Set<string>();
-  for(const node of nodes.values()){
+  if(splitCards)for(const node of nodes.values()){
     if(node.contextOnly)continue;
     let parent=node.parent;
     while(parent!==null&&!hasMemberBelow.has(parent)){
@@ -58,7 +58,7 @@ export function cutDiscussionTrees(links:DiscussionLink[]):DiscussionCard[] {
       const replies=children.get(node.key);
       if(!replies?.length)continue;
       let next=card,nextDepth=depth+1,base=levels;
-      if(levels===4&&hasMemberBelow.has(node.key)){
+      if(splitCards&&levels===4&&hasMemberBelow.has(node.key)){
         next={key:node.key,sharedRoot:true,members:[{key:node.key,parent:null,depth:0,position:0}]};
         cards.push(next);nextDepth=1;base=1;
       }

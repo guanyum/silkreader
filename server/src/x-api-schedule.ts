@@ -151,6 +151,29 @@ const minute = 60_000
 const pageDelays = [1, 3, 10]
 const idleLimit = 20 * minute
 
+// Use this round's event IDs, including deferred reposts. Other sources can
+// already have stored all of them, so the number of DB inserts is irrelevant.
+function paginationFailure(runId: number, next: string, eventIds: string[]) {
+  const seen = new Set<string>()
+  let stalled = 0
+  const count = (ids: string[]) => {
+    const before = seen.size
+    for (const id of ids) seen.add(id)
+    stalled = seen.size === before ? stalled + 1 : 0
+  }
+  const receipts = db.prepare('SELECT receipt FROM x_api_pages WHERE run_id=? ORDER BY page')
+  for (const row of receipts.iterate(runId)) {
+    const page = JSON.parse(String(row.receipt))
+    if (page.more?.cursor === next)
+      return { code: 'X_API_CURSOR_REPEAT', reason: 'X API 返回本轮已使用的翻页游标，已停止翻页' }
+    if (page.eventIds) count(page.eventIds)
+    else stalled = 0 // Rounds started before upgrade have no stored event IDs.
+  }
+  count(eventIds)
+  if (stalled >= 3)
+    return { code: 'X_API_PAGE_STALLED', reason: 'X API 连续 3 页没有新的帖子 ID，已停止翻页' }
+}
+
 // All changes to this round, its checkpoint and its instance gate share one transaction.
 function finishFailure(row: Row, time: number, reason: string, next: number, code: string) {
   const now = new Date(time).toISOString()
@@ -260,6 +283,7 @@ export function createApiSchedule(hooks: Hooks) {
         .get(runId, page, runId, sid, row.source_version)
       if (receipt) {
         const saved = JSON.parse(String(receipt.receipt))
+        delete saved.eventIds
         if (saved.more && (!instance.enabled || row.run_id !== runId || Number(row.next_attempt_at)>time ||
             instance.x_reauth_required || Number(instance.x_cooldown_until)>time)) saved.more = null
         return saved
@@ -312,8 +336,7 @@ export function createApiSchedule(hooks: Hooks) {
         input.next != null &&
         (typeof input.next !== 'string' ||
           !input.next ||
-          input.next.length > 4096 ||
-          input.next === row.page_cursor)
+          input.next.length > 4096)
       )
         throw Error('异常翻页游标')
       const anchor = String(row.anchor || ''),
@@ -331,7 +354,9 @@ export function createApiSchedule(hooks: Hooks) {
       const candidateTime = useNew ? newest.publishedAt : row.candidate_time
       const total = Number(row.raw_count) + data.length,
         limit = row.kind === 'list' ? 800 : 3200
-      const more = !reached && !!input.next && total < limit
+      const eventIds = eligible.map(p => p.xPostId)
+      const failure = !reached && input.next ? paginationFailure(runId, input.next, eventIds) : undefined
+      const more = !failure && !reached && !!input.next && total < limit
       const oldest = data.at(-1)?.publishedAt || now
       const gap =
         !more &&
@@ -350,7 +375,11 @@ export function createApiSchedule(hooks: Hooks) {
       const recovery = Number(input.recoveryStatus)
       const gate = applyGate(iid,recovery,input.recoveryRetryAt,time)
       const interrupted = more && (!instance.enabled || !!gate || recovery === 401 || Number(instance.x_cooldown_until)>time)
-      if (interrupted) {
+      if (failure) {
+        // Keep the page, including its pending work, but start the next round at the prior anchor.
+        db.prepare('UPDATE collector_instances SET last_error=? WHERE id=?').run(failure.reason, iid)
+        finishFailure(row, time, failure.reason, Math.max(nextRound, gate), failure.code)
+      } else if (interrupted) {
         finishFailure(row,time,!instance.enabled ? '采集已暂停' : '待补查询受限，本轮结束',gate || time,'X_API_INTERRUPTED')
       } else if (!more) {
         if (gap) {
@@ -386,7 +415,8 @@ export function createApiSchedule(hooks: Hooks) {
         accepted: true,
         more: more && !interrupted ? wire(db.prepare(select + ' AND s.id=?').get(iid, sid)!, instance.account_id) : null,
       }
-      db.prepare('INSERT INTO x_api_pages VALUES(?,?,?)').run(runId, page, JSON.stringify(response))
+      const storedReceipt = response.more ? { ...response, eventIds } : response
+      db.prepare('INSERT INTO x_api_pages VALUES(?,?,?)').run(runId, page, JSON.stringify(storedReceipt))
       return response
     })
     dispatch?.()

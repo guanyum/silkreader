@@ -115,6 +115,7 @@ export function retire(row: Row, stamp: string) {
     'UPDATE crawl_sources SET enabled=0,manual=0,from_account=0,start_on_resume=0,deleted_at=? WHERE collector_instance_id=? AND deleted_at IS NULL',
   ).run(stamp, id)
   db.prepare('DELETE FROM collector_instance_leases WHERE collector_instance_id=?').run(id)
+  db.prepare('DELETE FROM x_api_post_retry WHERE collector_instance_id=?').run(id)
   db.prepare('DELETE FROM x_instance_backfill WHERE collector_instance_id=?').run(id)
   db.prepare(
     `UPDATE collector_instances SET registered=1,deleted_at=?,enabled=0,token_hash=NULL,server_url=NULL,

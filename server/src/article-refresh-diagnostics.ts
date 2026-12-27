@@ -20,3 +20,39 @@ export function articleRefreshDiagnostic(input: unknown, fallbackStage = 'unknow
   if(Array.isArray(value.frames))result.frames=value.frames.filter(x=>x&&schema.files.includes(x.file)&&Number.isInteger(x.line)&&x.line>0&&x.line<=1_000_000&&Number.isInteger(x.column)&&x.column>0&&x.column<=100_000).slice(0,3).map(({file,line,column})=>({file,line,column}));
   return result;
 }
+
+// The API can return an error for the requested post in a successful HTTP
+// response. Keep that HTTP status and accept only a bounded, API-specific reason.
+const apiMessages = {
+  invalid_request: 'X API 拒绝了文章查询参数',
+  login_required: '原采集器的 X 账号授权已失效',
+  quota_exhausted: 'X API 额度不足，请检查开发者账户余额',
+  forbidden: 'X API 无权读取此文章',
+  target_missing: 'X API 未找到原帖',
+  rate_limited: 'X API 请求受限，请稍后重试',
+  upstream_error: 'X API 服务暂时异常，请稍后重试',
+  timeout: 'X API 文章请求超时，请稍后重试',
+  network_error: 'X API 文章请求网络异常，请稍后重试',
+  response_parse_failed: '无法解析 X API 返回的文章数据',
+  capture_rejected: 'X API 未返回可验证的文章全文',
+  api_error: 'X API 文章查询失败',
+}
+type ApiReason = keyof typeof apiMessages
+const apiStatuses: Partial<Record<number, ApiReason>> = {
+  400: 'invalid_request', 401: 'login_required', 402: 'quota_exhausted', 403: 'forbidden',
+  404: 'target_missing', 408: 'timeout', 422: 'capture_rejected', 429: 'rate_limited',
+}
+
+export function xApiArticleFailure(input: unknown) {
+  const { httpStatus, stage } = articleRefreshDiagnostic(input)
+  const supplied = (input as {reason?: unknown} | null)?.reason
+  // Older API collectors reported network_error even for 402, 403 and 429.
+  const reason: ApiReason = httpStatus && httpStatus >= 400
+    ? apiStatuses[httpStatus] ?? (httpStatus >= 500 ? 'upstream_error' : 'api_error')
+    : typeof supplied === 'string' && Object.hasOwn(apiMessages, supplied) ? supplied as ApiReason : 'api_error'
+  const diagnostic: Diagnostic = {
+    version: 1, stage: stage === 'response_wait' || stage === 'response_parse' ? stage : 'unknown',
+    reason, errorType: 'unknown', httpStatus,
+  }
+  return { message: apiMessages[reason], diagnostic }
+}

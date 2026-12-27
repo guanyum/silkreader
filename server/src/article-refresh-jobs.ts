@@ -1,4 +1,4 @@
-import { articleRefreshDiagnostic } from './article-refresh-diagnostics.js';
+import { articleRefreshDiagnostic, xApiArticleFailure } from './article-refresh-diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ArticlePreview } from './article-preview.js';
@@ -84,18 +84,21 @@ export function createArticleRefreshJobs(options: {
   }
   function finish(taskId: unknown, postXId: unknown, articleId: unknown, error?: string, diagnostic?: unknown, api=false) {
     const {run,task}=pending(taskId,postXId,articleId);const stamp=new Date().toISOString();
+    const failure=api ? xApiArticleFailure(diagnostic) : undefined;
+    const safeDiagnostic=failure?.diagnostic ?? articleRefreshDiagnostic(diagnostic);
+    if(failure) error=failure.message+'，现有内容已保留';
     db.exec('SAVEPOINT article_refresh_finish');
     try {
     db.prepare('UPDATE crawl_runs SET status=?,finished_at=? WHERE id=?').run(error?'failed':'success',stamp,run.id);
     db.prepare('UPDATE crawl_run_sources SET status=?,finished_at=? WHERE run_id=?').run(error?'failed':'success',stamp,run.id);
     db.prepare('UPDATE post_fetch_jobs SET status=?,updated_at=?,last_error=? WHERE x_post_id=? AND run_id=?').run(error?'failed':'success',stamp,error||null,task.postXId,run.id);
     if(error) {
-      const detail={timestamp:stamp,runId:run.id,taskId:task.taskId,postXId:task.postXId,articleId:task.articleId,diagnostic:articleRefreshDiagnostic(diagnostic)};
+      const detail={timestamp:stamp,runId:run.id,taskId:task.taskId,postXId:task.postXId,articleId:task.articleId,diagnostic:safeDiagnostic};
       const stage=api?'collector':detail.diagnostic.stage==='capture_validate'?'extract':['capture_upload','failure_upload'].includes(detail.diagnostic.stage)?'ingest':'browser';
       db.prepare("INSERT INTO crawl_events(run_id,occurred_at,severity,stage,error_code,message,technical_detail,retryable,retry_attempt) VALUES(?,?,'warning',?,'ARTICLE_REFRESH_FAILED',?,?,1,0)").run(run.id,stamp,stage,error,JSON.stringify(detail));
     }
       db.exec('RELEASE article_refresh_finish');
-      if(error){try{console.error('silk_article_refresh',JSON.stringify({timestamp:stamp,runId:run.id,taskId:task.taskId,diagnostic:articleRefreshDiagnostic(diagnostic)}));}catch{}}
+      if(error){try{console.error('silk_article_refresh',JSON.stringify({timestamp:stamp,runId:run.id,taskId:task.taskId,diagnostic:safeDiagnostic}));}catch{}}
     } catch(error){db.exec('ROLLBACK TO article_refresh_finish; RELEASE article_refresh_finish');throw error;}
   }
   return {
@@ -158,12 +161,7 @@ export function createArticleRefreshJobs(options: {
     },
     fail(input:Record<string,unknown>, api=false) {
       pending(input.taskId,input.postXId,input.articleId,input.ownerId);
-      const code=articleRefreshDiagnostic(input.diagnostic).httpStatus;
-      const reason=api && code ? new Map([
-        [401,'原采集器的 X 账号授权已失效'],[403,'X API 无权读取此文章'],[404,'X API 未找到原帖'],
-        [422,'X API 未返回可验证的文章全文'],[429,'X API 请求受限，请稍后重试'],
-      ]).get(code) : undefined;
-      finish(input.taskId,input.postXId,input.articleId,(reason || '文章采集失败')+'，现有内容已保留',input.diagnostic,api);
+      finish(input.taskId,input.postXId,input.articleId,'文章采集失败，现有内容已保留',input.diagnostic,api);
       return {status:'failed'};
     },
   };

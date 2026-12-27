@@ -104,7 +104,10 @@ type ReaderReadContext={diagnostics?:ReadDiagnostics;identity:string;onlyUnread:
 type PreparedGroupRead = {context?:ReaderReadContext;topicScope?:{base:string;viewToken:string}|null;scope:{ids:number[];unreadIds:number[];rootId?:number|null;changed?:boolean};filters:{unread:boolean;category?:string;qualityMin:number;qualityMax:number;search:string;dateCutoff?:string|null}};
 type AggregateReadConfirmation = { group: AggregatePost; loadedCount: number; visibleContextCount: number; isRead: boolean; prepared:PreparedGroupRead };
 type AggregateSwipePosition = { groupKey: string; followingKeys: string[]; groupTop: number; identity: string };
-type AggregateDetailState = {membersPath?:string;token:number;key:string;focusXId:string;root:Post;rootReadable:boolean;posts:Post[];nextCursor:string|null;query:string;loaded:boolean;loading:boolean;error:string;refreshRequired?:boolean;updatesAvailable?:boolean};
+type DiscussionSide = 'before'|'after';
+type DiscussionWindow = {before:string|null;after:string|null;failed?:DiscussionSide};
+type DiscussionResult = DiscussionWindow & {key:string;posts:Record<string,unknown>[]};
+type AggregateDetailState = {discussion?:DiscussionWindow;membersPath?:string;token:number;key:string;focusXId:string;root:Post;rootReadable:boolean;posts:Post[];nextCursor:string|null;query:string;loaded:boolean;loading:boolean;error:string;refreshRequired?:boolean;updatesAvailable?:boolean};
 type DetailPresentation = 'side' | 'bottom';
 type View = 'timeline' | 'runs' | 'settings';
 type PostDensity = 'small' | 'medium' | 'large';
@@ -2133,7 +2136,7 @@ export default function Home() {
       rememberAuthorId(nextId);
       authorFilterRef.current=nextAuthor;setAuthorFilter(nextAuthor);
       const xPostId=postIdFromLocation();
-      setGroupDetail(state=>state&&state.focusXId===xPostId&&window.history.state?.silkAggregateDetail===state.key?state:null);
+      setGroupDetail(state=>state&&state.focusXId===xPostId&&(state.discussion||window.history.state?.silkAggregateDetail===state.key)?state:null);
       if(previousAuthor&&!nextAuthor&&timelineSnapshot.current){
         const snapshot=timelineSnapshot.current;skipNextTimelineFetch.current=true;
         pendingListPosition.current=snapshot.position;
@@ -3097,7 +3100,7 @@ export default function Home() {
       });
       const post=parseReaderPostBundle(data,readerRevision);if(!post)throw new Error(t('原推数据无效'));
       syncAggregateHeader(post);
-      setGroupDetail((current)=>current?.key===xPostId?{...current,root:post}:current);
+      setGroupDetail((current)=>current?.root.xPostId===xPostId?{...current,root:post}:current);
       setPosts((items)=>items.map((item)=>item.id===post.id?post:item));
       if(navigationGeneration===detailNavigationGeneration.current&&postIdFromLocation()===xPostId)setSelected((current)=>current?.xPostId===post.xPostId?post:current);
       setAggregateFetches((current)=>{const next={...current};delete next[xPostId];return next;});
@@ -3205,6 +3208,7 @@ export default function Home() {
           setPosts((items)=>items.filter((item)=>item.xPostId!==xPostId||next.xPostId===xPostId).map((item)=>item.id===next.id?next:item));
           setMembersByKey((current)=>Object.fromEntries(Object.entries(current).map(([key,state])=>[key,{...state,posts:state.posts.filter((item)=>item.xPostId!==xPostId||next.xPostId===xPostId).map((item)=>item.id===next.id?next:item)}])));
           syncAggregateHeader(next);
+          reloadDiscussion(n=>n+1);
           setDetailRefetch({xPostId:next.xPostId,status:'success'});
           offerRetranslation(next);
           return;
@@ -3224,7 +3228,7 @@ export default function Home() {
     setLinkRoutingError('');
     setLinkRoutingSource(articleTarget(target)?.url??'');
     try {
-      const links=collectPostLinks([...posts,...aggregates,...Object.values(membersByKey).flatMap(state=>state.posts),...(selected?[selected]:[])]);
+      const links=collectPostLinks([...posts,...aggregates,...(groupDetail?[groupDetail.root,...groupDetail.posts]:[]),...Object.values(membersByKey).flatMap(state=>state.posts),...(selected?[selected]:[])]);
       const result=await resolvePostLink(target,links,async url=>{
         const response=await fetch(`/api/links/resolve?url=${encodeURIComponent(url)}`,{cache:'no-store'});
         if(!response.ok)throw new Error(t('无法安全解析短链接，请重试。'));
@@ -3471,24 +3475,123 @@ export default function Home() {
   }
 
   function openGroupDetail(group:AggregatePost,post:Post) {
-    const state=membersByKeyRef.current[group.xPostId];
     const topicScope=readContext.current.topicScope;
-    const membersPath=topicScope?`${topicScope.base}/groups/${encodeURIComponent(group.xPostId)}/members`:`/api/timeline-entries/${encodeURIComponent(group.xPostId)}/members`;
-    const query=new URLSearchParams(topicScope?{viewToken:topicScope.viewToken}:aggregateQuery);query.delete('sort');query.delete('dateRange');query.delete('cursor');query.set('limit','50');
-    if(group.dateCutoff)query.set('dateCutoff',group.dateCutoff);
-    const posts=(state?.posts??[]).filter(item=>item.treeDepth!==undefined||!onlyUnread||item.unread||item.id===post.id);
-    if(post.xPostId!==group.xPostId&&!posts.some(item=>item.id===post.id))posts.push(post);
     if(post.xPostId===group.xPostId&&!group.localPostId)post={...post,id:''};
     const markFocusedPostRead=post.xPostId===group.xPostId
       ? group.rootMatches
       : post.treeReadable!==false||(!topicScope&&post.treeContextReadable===true);
     openPost(post,'bottom',markFocusedPostRead);
+    if(!topicScope&&/^\d{1,30}$/.test(post.xPostId))return;
+    const state=membersByKeyRef.current[group.xPostId];
+    const membersPath=topicScope?`${topicScope.base}/groups/${encodeURIComponent(group.xPostId)}/members`:`/api/timeline-entries/${encodeURIComponent(group.xPostId)}/members`;
+    const query=new URLSearchParams(topicScope?{viewToken:topicScope.viewToken}:aggregateQuery);query.delete('sort');query.delete('dateRange');query.delete('cursor');query.set('limit','50');
+    if(group.dateCutoff)query.set('dateCutoff',group.dateCutoff);
+    const posts=(state?.posts??[]).filter(item=>item.treeDepth!==undefined||!onlyUnread||item.unread||item.id===post.id);
+    if(post.xPostId!==group.xPostId&&!posts.some(item=>item.id===post.id))posts.push(post);
     const snapshot:AggregateDetailState={membersPath,token:detailNavigationGeneration.current,key:group.xPostId,focusXId:post.xPostId,root:{...headerPostFromAggregate(group),...(!group.localPostId?{id:''}:{})},rootReadable:group.rootMatches,posts,nextCursor:state?.nextCursor??null,query:query.toString(),loaded:Boolean(state),loading:false,error:''};
     setGroupDetail(snapshot);
     window.history.replaceState({...window.history.state,silkAggregateDetail:group.xPostId},'',window.location.href);
     const fetchState=aggregateFetches[group.xPostId];
     if(fetchState&&fetchState.status!=='failed')void fetchAggregateRoot(group);
   }
+
+  // All ordinary X detail routes converge on selected, including shared URLs,
+  // Back and reference previews. Never inherit a list cursor or its filters.
+  const discussionFocus=selected&&(selected.id||!referenceDetailFetch)&&!compact.inTopic&&/^\d{1,30}$/.test(selected.xPostId)?selected.xPostId:null;
+  const discussionToken=useRef(0);
+  const discussionRequest=useRef<AbortController|null>(null);
+  const [discussionFailure,setDiscussionFailure]=useState<string|null>(null);
+  const [discussionReload,reloadDiscussion]=useState(0);
+
+  async function readDiscussion(focus:string, signal:AbortSignal, side?:DiscussionSide, anchor?:string) {
+    const revision=readerMutationRevision.current;
+    const query=side?'?'+side+'='+encodeURIComponent(anchor!):'';
+    const data=await readerJson<DiscussionResult>('/api/posts/x/'+focus+'/discussion'+query,signal);
+    const posts=data.posts.map(row=>row.missing
+      ?{...previewPostForQuote(String(row.xPostId)),treeDepth:0,treeReadable:false}
+      :mergeConfirmedPost(parsePost(row),revision));
+    if(side ? data[side]===anchor : !posts.some(post=>post.xPostId===focus))throw new Error(t('跟帖加载失败'));
+    return {...data,posts};
+  }
+
+  useEffect(()=>{
+    setDiscussionFailure(null);
+    if(!discussionFocus)return;
+    const focus=discussionFocus, token=--discussionToken.current;
+    const controller=new AbortController();
+    const current=()=>!controller.signal.aborted&&selectedRef.current?.xPostId===focus&&postIdFromLocation()===focus;
+    readDiscussion(focus,controller.signal).then(({key,before,after,posts:[root,...posts]})=>{
+      if(!current())return;
+      // Keep the normal single-post layout (including legacy continuations).
+      setGroupDetail(!posts.length?null:{
+        token,key,focusXId:focus,root,posts,rootReadable:root.treeReadable!==false,
+        discussion:{before,after},query:'',nextCursor:null,loaded:true,loading:false,error:'',
+      });
+    }).catch(error=>{
+      if(current()&&error.status!==404)setDiscussionFailure(focus);
+    });
+    return()=>{
+      controller.abort();
+      discussionRequest.current?.abort();
+      discussionRequest.current=null;
+    };
+  },[discussionFocus,selected?.id,discussionReload]);
+
+  function discussionSurface(){
+    return detailPage?document.querySelector<HTMLElement>('[data-group-detail-page]'):detailSurface.current;
+  }
+
+  async function extendDiscussion(side:DiscussionSide){
+    const state=groupDetailRef.current, anchor=state?.discussion?.[side];
+    if(!state||!anchor||discussionRequest.current||state.focusXId!==discussionFocus)return;
+    const controller=new AbortController();
+    discussionRequest.current=controller;
+    setGroupDetail(group=>group?.token===state.token?{...group,loading:true}:group);
+    try{
+      const data=await readDiscussion(state.focusXId,controller.signal,side,anchor);
+      if(controller.signal.aborted||groupDetailRef.current?.token!==state.token)return;
+      // Measure immediately before prepending; the reader may have scrolled
+      // while the request was in flight. Retain the same node and screen offset.
+      const surface=discussionSurface();
+      const first=side==='before'?surface?.querySelector<HTMLElement>('[data-detail-post]'):null;
+      const top=first?.getBoundingClientRect().top;
+      flushSync(()=>setGroupDetail(group=>{
+        if(group?.token!==state.token||!group.discussion)return group;
+        const existing=[group.root,...group.posts], ids=new Set(existing.map(post=>post.xPostId));
+        const incoming=data.posts.filter(post=>!ids.has(post.xPostId));
+        const [root,...posts]=side==='before'?[...incoming,...existing]:[...existing,...incoming];
+        return {...group,root,posts,rootReadable:root.treeReadable!==false,loading:false,
+          discussion:{...group.discussion,[side]:data[side],failed:undefined}};
+      }));
+      if(surface&&first?.isConnected&&top!==undefined){
+        const delta=first.getBoundingClientRect().top-top;
+        if(detailPage)scrollReaderWindow({top:window.scrollY+delta,behavior:'auto'});
+        else surface.scrollTop+=delta;
+      }
+    }catch{
+      if(!controller.signal.aborted)setGroupDetail(group=>group?.token===state.token&&group.discussion?
+        {...group,loading:false,discussion:{...group.discussion,failed:side}}:group);
+    }finally{
+      if(discussionRequest.current===controller)discussionRequest.current=null;
+    }
+  }
+
+  useEffect(()=>{
+    if(!groupDetail?.discussion||groupDetail.loading||groupDetail.focusXId!==discussionFocus||
+       typeof IntersectionObserver==='undefined')return;
+    const surface=discussionSurface();
+    if(!surface)return;
+    const observer=new IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting){
+        void extendDiscussion((entry.target as HTMLElement).dataset.discussionSide as DiscussionSide);
+        break;
+      }
+    },{root:detailPage?null:surface,rootMargin:'240px 0px'});
+    for(const button of surface.querySelectorAll<HTMLElement>('[data-discussion-side]')){
+      if(button.dataset.discussionSide!==groupDetail.discussion.failed)observer.observe(button);
+    }
+    return()=>observer.disconnect();
+  },[discussionFocus,groupDetail?.discussion,groupDetail?.loading,detailPage,detailSurfaceElement]);
 
   async function loadGroupDetailMembers(restart=false) {
     const state=groupDetailRef.current;if(!state||state.loading||!restart&&state.loaded&&!state.nextCursor)return;
@@ -3507,17 +3610,32 @@ export default function Home() {
 
   function focusGroupDetail(){
     const state=groupDetailRef.current;if(!state||selectedRef.current?.xPostId!==state.focusXId)return;
-    const container=detailPage?document.querySelector<HTMLElement>('[data-group-detail-page]'):detailSurface.current;
+    const container=discussionSurface();
     const target=container?.querySelector<HTMLElement>(`[data-detail-post="${state.focusXId}"]`);
     if(!target)return;
     if(detailPage)scrollReaderWindow({top:Math.max(0,window.scrollY+target.getBoundingClientRect().top-72),behavior:'auto'});
     else if(container){container.scrollTop+=target.getBoundingClientRect().top-container.getBoundingClientRect().top-48;}
   }
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!selected||!groupDetail||selected.xPostId!==groupDetail.focusXId)return;
-    const token=groupDetail.token;let second:number|null=null;
-    const frame=window.requestAnimationFrame(()=>{second=window.requestAnimationFrame(()=>{if(groupDetailRef.current?.token===token)focusGroupDetail();});});
-    return()=>{window.cancelAnimationFrame(frame);if(second!==null)window.cancelAnimationFrame(second);};
+    const token=groupDetail.token;
+    const position=()=>{if(groupDetailRef.current?.token===token)focusGroupDetail();};
+    // Lazy images above the focus can grow after the sheet transition, e.g.
+    // on iOS. Keep the anchor only until the reader starts navigating.
+    const content=groupDetail.discussion&&discussionSurface()?.querySelector('[data-discussion]');
+    const sizes=content&&typeof ResizeObserver!=='undefined'?new ResizeObserver(position):null;
+    if(content){position();sizes?.observe(content);}
+    let second:number|undefined;
+    const frame=window.requestAnimationFrame(()=>{second=window.requestAnimationFrame(position);});
+    const events=['pointerdown','touchstart','wheel','keydown'];
+    function stop(){
+      sizes?.disconnect();
+      window.cancelAnimationFrame(frame);
+      if(second!==undefined)window.cancelAnimationFrame(second);
+      for(const event of events)window.removeEventListener(event,stop,true);
+    }
+    for(const event of events)window.addEventListener(event,stop,{capture:true,passive:true});
+    return stop;
   },[groupDetail?.token,detailPage,selected?.xPostId,detailSurfaceElement]);
 
   useEffect(() => {
@@ -3778,7 +3896,7 @@ export default function Home() {
     return (
           <div className="px-6 pb-6 pt-4">
             <h2 className="sr-only">{t('帖子详情')}</h2>
-            {(selected.replyParent?.xPostId===parentKey||!selected.replyParent&&referenceDetailFetch?.xPostId===selected.xPostId)?null:<ReplyParentCard continuationFor={continuationFor} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={selected} density={postDensity} onOpen={openReplyParent} onOpenImage={(parent,index)=>setImageViewer({post:parent,index})} onOpenArticle={routePostLinkCard}/>}
+            {(parentKey&&(selected.replyParent?.xPostId===parentKey||selected.replyToXPostId===parentKey)||!selected.replyParent&&referenceDetailFetch?.xPostId===selected.xPostId)?null:<ReplyParentCard continuationFor={continuationFor} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal} post={selected} density={postDensity} onOpen={openReplyParent} onOpenImage={(parent,index)=>setImageViewer({post:parent,index})} onOpenArticle={routePostLinkCard}/>}
             {isYouTubePost(selected.xPostId)&&!selected.youtubeChannelId?<div className="flex min-w-0 items-center gap-3"><Avatar post={selected} large /><span className="truncate font-semibold">{selected.author}</span></div>:<button type="button" className="flex min-w-0 items-center gap-3 rounded-xl text-left transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t('查看 {author} 的全部帖子', {author: selected.author})}`} onClick={()=>openAuthor(selected)}><Avatar post={selected} large /><span className="min-w-0"><span className="block truncate font-semibold">{selected.author}</span><span className="block truncate text-sm text-muted-foreground">{selected.handle}</span></span></button>}
             {inlineNotes ? <DensityText text={selected.podcast?.title || selected.text} density={postDensity} className={`${densityClasses.detailBody} text-post-foreground`} /> : selected.repost&&!isCommentedRepost(selected)?<RepostPostCard post={selected} translationReplacesOriginal={translationReplacesOriginal} showTranslations={showTranslations} density={postDensity} detail onOpenReference={openReference} onOpenArticle={routePostLinkCard}/>:<DensityText text={translatedBody(selected.text, selected.translation, translationReplacesOriginal, showTranslations)} density={postDensity} className={translatedBodyClassName(selected.translation, translationReplacesOriginal, showTranslations, `${densityClasses.detailBody} text-post-foreground`, densityClasses.translation)} />}
             {translationReplacesOriginal&&selected.translationCursor&&continuationFor(selected)}
@@ -3841,12 +3959,45 @@ export default function Home() {
         value={authorChannel.category} disabled={authorCategorySaving} onChange={changeAuthorCategory} />
     </div>
   ) : null;
+  function missingDiscussionPost(post:Post,children:Post[] = []) {
+    // Keep any local quote snapshot visible while its full original is absent.
+    const preview=children.find(child=>child.quote?.xPostId===post.xPostId);
+    return <div className="px-6 py-4 text-sm text-muted-foreground">
+      <div className="flex items-center justify-between gap-3">
+        {t('原推尚未抓取')}
+        <Button size="sm" variant="outline" onClick={()=>void navigateToReference({...post,mediaUrls:[]},post)}>{t('抓取')}</Button>
+      </div>
+      {preview&&<QuotePostCard post={preview} detail density={postDensity} showTranslations={showTranslations} translationReplacesOriginal={translationReplacesOriginal}/>}
+    </div>;
+  }
+
+  function renderDiscussion(group:AggregateDetailState) {
+    const edge=(side:DiscussionSide)=>group.discussion?.[side]&&(
+      <div className="flex justify-center p-3">
+        <Button variant="outline" data-discussion-side={side} disabled={group.loading} onClick={()=>void extendDiscussion(side)}>
+          {group.loading?t('正在加载…'):group.discussion.failed===side?t('重试加载'):t('再加载最多 50 条跟帖')}
+        </Button>
+      </div>
+    );
+    return <div data-group-detail-page data-group-detail={group.key} data-discussion>
+      {edge('before')}
+      {[group.root,...group.posts].map(post=><article key={post.xPostId}
+        data-detail-post={post.xPostId} data-detail-readable={String(Boolean(post.id)&&memberAutoReadable(post,false))}
+        data-post-id={post.id} data-unread={String(post.unread)} data-tree-depth={post.treeDepth} data-tree-parent={post.treeParentKey}
+        className={post.treeDepth?'ml-5 border-l-2 border-t border-border pl-1 max-sm:ml-3':undefined} style={treeIndent(post.treeDepth)}>
+        <TreeLevel depth={post.treeDepth}/>
+        {post.id?renderPostDetail({...post,thread:undefined},post.treeParentKey):missingDiscussionPost(post,group.posts)}
+      </article>)}
+      {edge('after')}
+    </div>;
+  }
+
   const activeGroupDetail=selected&&groupDetail?.focusXId===selected.xPostId?groupDetail:null;
   const postDetailContent=selected&&(!selected.id&&selected.text==='原推尚未抓取'&&referenceDetailFetch?.xPostId===selected.xPostId?<div data-detail-load-status className="px-6 py-12 text-center" role={referenceDetailFetch.status==='failed'?'alert':'status'}>
     <p className="font-semibold">{referenceDetailFetch.status==='failed'?t('帖子加载失败'):referenceFetchLabel(referenceDetailFetch.status)}</p>
     {referenceDetailFetch.error&&<p className="mt-2 text-sm text-muted-foreground">{referenceDetailFetch.error}</p>}
     {(referenceDetailFetch.status==='failed'||referenceDetailFetch.paused)&&<Button className="mt-4" variant="outline" onClick={()=>void loadReferenceDetail(selected.xPostId,referenceDetailFetch.paused)}>{referenceDetailFetch.paused?t('查看进度'):t('重试加载')}</Button>}
-  </div>:activeGroupDetail?<div data-group-detail-page data-group-detail={activeGroupDetail.key}>
+  </div>:activeGroupDetail?.discussion?renderDiscussion(activeGroupDetail):activeGroupDetail?<div data-group-detail-page data-group-detail={activeGroupDetail.key}>
     <article data-detail-post={activeGroupDetail.root.xPostId} data-detail-readable={activeGroupDetail.rootReadable?'true':'false'} data-post-id={activeGroupDetail.root.id} data-unread={String(activeGroupDetail.root.unread)}>{renderPostDetail(activeGroupDetail.root)}</article>
     <div className="ml-5 border-l-2 border-border pl-1 max-sm:ml-3" data-detail-members>
       {activeGroupDetail.posts.map(post=><article key={post.id} data-detail-post={post.xPostId} data-detail-readable={String(memberAutoReadable(post,compact.inTopic))} data-post-id={post.id} data-unread={String(post.unread)} data-tree-depth={post.treeDepth} data-tree-parent={post.treeParentKey} style={treeIndent(post.treeDepth)} className="border-t border-border"><TreeLevel depth={post.treeDepth}/>{renderPostDetail(post,post.treeParentKey??activeGroupDetail.key)}</article>)}
@@ -3855,7 +4006,13 @@ export default function Home() {
       {activeGroupDetail.error&&<p role="alert" className="px-6 py-3 text-sm text-destructive">{activeGroupDetail.error}</p>}
       {(!activeGroupDetail.loaded||activeGroupDetail.nextCursor||activeGroupDetail.error)&&<div className="p-4"><Button variant="outline" disabled={activeGroupDetail.loading} onClick={()=>void loadGroupDetailMembers(activeGroupDetail.refreshRequired)}>{activeGroupDetail.loading?t('正在加载…'):activeGroupDetail.refreshRequired?t('重新加载跟帖'):activeGroupDetail.error?t('重试加载'):t('再加载最多 50 条跟帖')}</Button></div>}
     </div>
-  </div>:renderPostDetail(selected));
+  </div>:<>
+    {!selected.id&&selected.text==='原推尚未抓取'&&!aggregates.some(group=>group.xPostId===selected.xPostId)
+      ?missingDiscussionPost(selected):renderPostDetail(selected)}
+    {discussionFailure===selected.xPostId&&<div className="flex items-center justify-center gap-3 p-4" role="alert">
+      {t('跟帖加载失败')}<Button variant="outline" onClick={()=>reloadDiscussion(n=>n+1)}>{t('重试加载')}</Button>
+    </div>}
+  </>);
 
   function openVideo(post: Post, key: string, target: HTMLElement) {
     if (videoQueueRef.current) return;
