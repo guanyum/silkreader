@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-回到运行 Server 的终端，按 Ctrl+C 停止，再运行 `./start.sh`。启动器会同时启动 Server 和已配置的采集器。刷新原来的向导页面。
+在运行 Server 的终端按 Ctrl+C，再运行 `./start.sh`，然后刷新向导页面。如果某个平台配置有误，启动器会在终端报错并跳过该采集器。Server 和其他配置正确的采集器仍会启动。修正配置后按上述步骤重启。
+
+只要启动器还在运行，YouTube 或小宇宙采集器退出后就会自动重启。连续退出时，重试间隔逐步延长，最长 60 秒。按 Ctrl+C 停止启动器会取消后续重试。
 
 #### B · 另一台设备
 

@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Dans le terminal du serveur, appuyez sur Ctrl+C pour l’arrêter, puis relancez `./start.sh`. Le lanceur démarre le serveur et les collecteurs configurés. Actualisez la page de l’assistant.
+Dans le terminal du serveur, appuyez sur Ctrl+C puis relancez `./start.sh`. Actualisez la page de l’assistant. Si un collecteur est mal configuré, le lanceur signale l’erreur et ignore uniquement ce collecteur. Le serveur et les autres collecteurs correctement configurés démarrent normalement. Corrigez la configuration et répétez les étapes de redémarrage.
+
+Tant que le lanceur fonctionne, il redémarre automatiquement tout collecteur YouTube ou Xiaoyuzhou qui s’arrête. En cas d’arrêts répétés, le délai entre les tentatives augmente progressivement jusqu’à 60 secondes. L’arrêt du lanceur avec Ctrl+C annule les tentatives en attente.
 
 #### B · Sur un autre appareil
 

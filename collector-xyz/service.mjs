@@ -85,6 +85,7 @@ async function main() {
         'content-type': 'application/json',
         authorization: 'Bearer ' + token,
         'x-silk-collector-kind': 'xiaoyuzhou',
+        ...(process.env.SILK_COLLECTOR_RUN ? { 'x-silk-collector-run': process.env.SILK_COLLECTOR_RUN } : {}),
       },
       body: JSON.stringify(input),
       signal: AbortSignal.timeout(20000),
@@ -125,8 +126,8 @@ async function main() {
       if (manualOnly) {
         await runRound({ account, send, manualOnly });
       } else {
-        const { roundLease, setup, initialCapture } = await send({ action: 'beginRound' });
-        if (setup || initialCapture) next = 0;
+        const { roundLease, setup, initialCapture, retryRound } = await send({ action: 'beginRound' });
+        if (setup || initialCapture || retryRound) next = 0;
         if (setup && Date.now() >= accountDue) {
           accountDue = Date.now() + 15 * 60000;
           await runRound({account,send,accountOnly:true});

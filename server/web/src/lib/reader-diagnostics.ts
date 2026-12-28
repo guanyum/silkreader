@@ -1,8 +1,7 @@
-const pageId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-  ? crypto.randomUUID()
-  : `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+// Only deployments with a same-origin diagnostic receiver should enable this at build time.
+declare const __SILK_READER_TRACE__: boolean;
 
-let installed = false;
+let pageId = '';
 let eventSequence = 0;
 
 export function readerPageId(): string {
@@ -10,6 +9,7 @@ export function readerPageId(): string {
 }
 
 export function traceReaderEvent(event: string, fields: Record<string, string | number | boolean | undefined> = {}): void {
+  if (!__SILK_READER_TRACE__ || !pageId) return;
   const query = new URLSearchParams({event, page: pageId, seq: String(++eventSequence)});
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) query.set(key, String(value).slice(0, 120));
@@ -24,8 +24,10 @@ export function traceReaderEvent(event: string, fields: Record<string, string | 
 }
 
 export function installReaderDiagnostics(): void {
-  if (installed) return;
-  installed = true;
+  if (!__SILK_READER_TRACE__ || pageId) return;
+  pageId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   const originalFetch = window.fetch.bind(window);
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 export default defineConfig({
   root: 'web',
+  define: { __SILK_READER_TRACE__: process.env.SILK_READER_TRACE === '1' },
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'web/src') } },
   build: {

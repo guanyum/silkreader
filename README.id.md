@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Kembali ke terminal server. Tekan Ctrl+C untuk menghentikan proses, lalu jalankan kembali `./start.sh`. Peluncur akan menjalankan server dan pengumpul yang sudah dikonfigurasi. Muat ulang halaman panduan penyiapan.
+Di terminal server, tekan Ctrl+C lalu jalankan kembali `./start.sh`. Muat ulang halaman panduan penyiapan. Jika konfigurasi salah satu pengumpul keliru, peluncur menampilkan pesan kesalahan dan hanya melewati pengumpul tersebut. Server dan pengumpul lain yang dikonfigurasi dengan benar tetap berjalan. Setelah memperbaiki konfigurasi, tekan Ctrl+C lalu jalankan kembali `./start.sh`.
+
+Selama peluncur berjalan, pengumpul YouTube atau Xiaoyuzhou yang berhenti akan dijalankan kembali secara otomatis. Jika pengumpul berulang kali berhenti, jeda antarpercobaan bertambah hingga maksimal 60 detik. Menekan Ctrl+C untuk menghentikan peluncur juga membatalkan percobaan berikutnya.
 
 #### B · Perangkat lain
 

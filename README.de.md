@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Wechsle zurück zum Terminal des Servers, beende ihn mit Strg+C und führe erneut `./start.sh` aus. Das Skript startet den Server und die konfigurierten Collectors gemeinsam. Lade die Seite des Einrichtungsassistenten neu.
+Drücke im Terminal des Servers Strg+C und führe `./start.sh` erneut aus. Lade die Seite des Einrichtungsassistenten neu. Bei einem Konfigurationsfehler zeigt das Skript eine Fehlermeldung an und überspringt nur den betroffenen Collector. Der Server und die übrigen korrekt konfigurierten Collectors starten wie gewohnt. Korrigiere die Konfiguration und wiederhole die Schritte zum Neustart.
+
+Solange das Skript läuft, startet es jeden Collector für YouTube oder Xiaoyuzhou automatisch neu, sobald dieser beendet wird. Bei wiederholten Neustarts verlängert sich die Wartezeit zwischen den Versuchen schrittweise auf höchstens 60 Sekunden. Wenn du das Skript mit Strg+C beendest, bricht es auch ausstehende Neustartversuche ab.
 
 #### B · Auf einem anderen Gerät
 

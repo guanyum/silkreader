@@ -186,6 +186,7 @@ export function createClients({ serverUrl, token, apiKey, fetcher = fetch, store
           headers: {
             authorization: `Bearer ${token}`,
             'x-silk-collector-kind': 'youtube',
+            ...(process.env.SILK_COLLECTOR_RUN ? { 'x-silk-collector-run': process.env.SILK_COLLECTOR_RUN } : {}),
             'content-type': 'application/json',
           },
           body: JSON.stringify({ action, ...data }),
@@ -855,10 +856,10 @@ async function main() {
   while (!stop.signal.aborted) {
     if (Date.now() >= dueAt) {
       const started = Date.now();
-      let initializing = false;
+      let retrySoon = false;
       try {
-        const { roundLease, setup, initialCapture } = await clients.server('beginRound');
-        initializing = !!setup || !!initialCapture;
+        const { roundLease, setup, initialCapture, retryRound } = await clients.server('beginRound');
+        retrySoon = !!setup || !!initialCapture || !!retryRound;
         // Before the first capture only sync membership, never scan uploads.
         if (setup && started >= accountDue) {
           accountDue = started + intervalMs;
@@ -876,13 +877,13 @@ async function main() {
           } finally {
             clearInterval(renew);
             const receipt = await server('endRound',initialCapture ? {checkedChannels} : {});
-            if (initialCapture && (!receipt.setup || receipt.initialChecked)) initializing = false;
+            if (initialCapture && (!receipt.setup || receipt.initialChecked)) retrySoon = false;
           }
         }
       } catch (error) {
         console.error(`YouTube collection round failed: ${error.message}`);
       }
-      dueAt = started + (initializing ? 5000 : nextInterval(store, new Date()));
+      dueAt = started + (retrySoon ? 5000 : nextInterval(store, new Date()));
     }
     if (stop.signal.aborted) break;
     const delay = Math.max(0, dueAt - Date.now());

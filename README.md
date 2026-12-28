@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Return to the server terminal, press Ctrl+C, then run `./start.sh` again. The launcher starts both the server and any configured collectors. Refresh the setup wizard in your browser.
+In the server terminal, press Ctrl+C and run `./start.sh` again. Refresh the setup wizard. If a collector’s configuration is invalid, the launcher reports the error and skips that collector. The server and other configured collectors still start. After fixing the configuration, press Ctrl+C and run `./start.sh` again.
+
+While the launcher is running, it automatically restarts any YouTube or Xiaoyuzhou collector that exits. If the collector keeps exiting, the delay between restarts increases to a maximum of 60 seconds. Ctrl+C cancels pending restarts.
 
 #### B · Another device
 

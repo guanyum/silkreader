@@ -42,12 +42,13 @@ test(
         HOME: home,
         PATH: process.env.PATH,
         SERVER_HOST: '127.0.0.1',
+        SILK_LAUNCHER: '1',
         SERVER_PORT: port,
         SILK_READER_DB_PATH: file,
         SILK_CHATGPT_AUTH_FILE: fixtureFile(home),
         SILK_SETUP_FIXTURE: home,
       },
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     })
     let log = '', db, child
     function start() {
@@ -251,8 +252,9 @@ test(
     assert.equal((await send('/posts?favorite=1')).posts[0].id, id)
     assert.equal((await send(root)).instances.length, 2)
 
-    const yt = await send(root, { kind: 'youtube-api', name: 'Demo video' })
-    const xyz = await send(root, { kind: 'xyz', name: 'Demo podcast' })
+    const same = { placement: 'same', serverUrl: base }
+    const yt = await send(root, { kind: 'youtube-api', name: 'Demo video', ...same })
+    const xyz = await send(root, { kind: 'xyz', name: 'Demo podcast', ...same })
     assert.ok(yt.id !== xyz.id && yt.token !== xyz.token)
     const data = { HOME: home, PATH: process.env.PATH, SERVER_PORT: port, SILK_READER_DB_PATH: file, SILK_DATA_DIR: home }
     if (bundle) {
@@ -270,14 +272,36 @@ test(
       await stopServer()
       await start()
     }
-    async function machine(kind, token, body, status = 200) {
+    async function machine(kind, token, body, status = 200, run) {
       const response = await fetch(base + '/api/v1/collector', {
-        method: 'POST', headers: { authorization: 'Bearer ' + token, 'x-silk-collector-kind': kind, 'Content-Type': 'application/json' },
+        method: 'POST', headers: {
+          authorization: 'Bearer ' + token, 'x-silk-collector-kind': kind, 'Content-Type': 'application/json',
+          ...(run ? { 'x-silk-collector-run': run } : {}),
+        },
         body: JSON.stringify(body),
       })
       const result = await response.json()
       assert.equal(response.status, status, kind + ' ' + body.action + ': ' + result.error)
       return result
+    }
+    // Server and launcher are real separate processes in the package check.
+    // Here simulate the parent IPC notifications while a round is in flight.
+    for (const [kind, channel, instance] of [['youtube-api', 'youtube', yt], ['xyz', 'xiaoyuzhou', xyz]]) {
+      const info = async () => (await send(root)).instances.find(i => i.id === instance.id)
+      const begin = { action: 'beginRound' }
+      child.send({ type: 'silk-collector-start', kind, run: 'original' })
+      const { roundLease } = await machine(channel, instance.token, begin, 200, 'original')
+      assert.ok(roundLease && (await info()).online)
+      child.send({ type: 'silk-collector-stop', kind, run: 'original' })
+      await until(async () => !(await info()).online, 'collector offline')
+      assert.equal((await info()).canReissue, false)
+      await machine(channel, instance.token, begin, 409, 'original')
+      child.send({ type: 'silk-collector-start', kind, run: 'replacement' })
+      const next = await machine(channel, instance.token, begin, 200, 'replacement')
+      assert.ok(next.roundLease && next.roundLease !== roundLease)
+      child.send({ type: 'silk-collector-stop', kind, run: 'original' })
+      await machine(channel, instance.token, { action: 'endRound', roundLease: next.roundLease }, 200, 'replacement')
+      child.send({ type: 'silk-collector-stop', kind, run: 'replacement' })
     }
     const category = categories[0]
     const pid = 'a'.repeat(24)

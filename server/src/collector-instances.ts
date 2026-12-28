@@ -82,6 +82,16 @@ export function readerHeartbeat(id:number, supported=true) {
 }
 export function readerOnline(id:number) { return Date.now()-(readers.get(id)??0)<120000 }
 
+// Keep persisted last_seen as history. A co-located process must check in
+// during this Server lifetime, and its exit invalidates only its own heartbeat.
+export const launched = !!process.send && process.env.SILK_LAUNCHER === '1'
+const localRuns = new Map<number, string | null>()
+export function platformStopped(id: number, run: string) {
+  if (localRuns.get(id) !== run) return
+  localRuns.set(id, null)
+  readers.delete(id)
+}
+
 export const byInstance = (id: number) => machines.get(id)
 export const machines = new Map<number, Machine>()
 export function enabled(id: number) {
@@ -193,7 +203,8 @@ export function socketIdentity(header: string | undefined) {
 function publicInstance(row: Instance, history=false) {
   const m = machines.get(row.id),
     x = row.kind.startsWith('x-')
-  const online = x ? !!m && ownsLease(m) : !!row.last_seen && Date.now() - row.last_seen < 120000
+  const online = x ? !!m && ownsLease(m) : !!row.last_seen && Date.now() - row.last_seen < 120000 &&
+    (!launched || (localRuns.has(row.id) ? localRuns.get(row.id) !== null : row.placement !== 'same'))
   const caps = actions[row.kind].filter(action=>{
     if (action==='subscribe_author') return !x || supportsAuthors(row)
     if (!x && action==='fetch_author_history') return readerOnline(row.id) || hasCapability(row,action)
@@ -272,7 +283,7 @@ export function chooseInstance(capability: string, value: unknown, platform: 'x'
   if (!choice || !choice.available) throw Error(choice?.reason || '请重新选择可用的采集器')
   return choice.id
 }
-export function platformSeen(id: number, kind: 'youtube-api' | 'xyz') {
+export function platformSeen(id: number, kind: 'youtube-api' | 'xyz', run?: string) {
   const key = accountKey(kind, id)
   let status: string
   if (kind === 'youtube-api') {
@@ -284,6 +295,7 @@ export function platformSeen(id: number, kind: 'youtube-api' | 'xyz') {
     status = data.connected ? 'authorized' : data.failed ? 'reauth' : 'optional'
   }
   db.prepare('UPDATE collector_instances SET last_seen=?,auth_status=? WHERE id=?').run(Date.now(), status, id)
+  if (launched) localRuns.set(id, run ?? '')
 }
 export function addSource(
   id: number, kind: string, target: string, name: string, category: unknown,

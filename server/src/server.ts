@@ -3287,7 +3287,7 @@ const server=serve({fetch:app.fetch,hostname:host,port,websocket:{server:wss}},(
   console.log(`数据库：${dbFile}`);
 });
 
-function shutdown(){clearInterval(youtubeExpiryTimer);clearInterval(missingRootsTimer);clearInterval(keywordTimer);stopPerfDiagnostics();for(const client of clients.values())client.ws.close(1001,'server shutdown');void Promise.all([postAiWorker.stop(),runMetrics.stop(),timelineSummaries.stop(),readerSearch.stop()]).finally(()=>server.close(()=>{db.close();process.exit(0);}));setTimeout(()=>process.exit(1),5000).unref();}
+function shutdown(){platform.stop();clearInterval(youtubeExpiryTimer);clearInterval(missingRootsTimer);clearInterval(keywordTimer);stopPerfDiagnostics();for(const client of clients.values())client.ws.close(1001,'server shutdown');void Promise.all([postAiWorker.stop(),runMetrics.stop(),timelineSummaries.stop(),readerSearch.stop()]).finally(()=>server.close(()=>{db.close();process.exit(0);}));setTimeout(()=>process.exit(1),5000).unref();}
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);
 if (process.send && process.env.SILK_LAUNCHER === '1') process.once('disconnect', shutdown);
 

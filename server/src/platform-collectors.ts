@@ -4,7 +4,7 @@ import { db, immediate, maintenanceMode } from './db.js'
 import { configuredPostCategories as categories } from './post-categories.js'
 import { createPodcastSources } from './podcast-sources.js'
 import { createYouTubeSources } from './youtube-sources.js'
-import { enabled, instanceRow, platformIdentity, platformSeen, readerHeartbeat, readerOnline } from './collector-instances.js'
+import { enabled, instanceRow, launched, platformIdentity, platformSeen, platformStopped, readerHeartbeat, readerOnline } from './collector-instances.js'
 import { mayCollect, platformReceipt, setupRequired } from './onboarding.js'
 import { jobs, platformIds } from './collector-lifecycle.js'
 
@@ -76,6 +76,31 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
       return get(kind, id).api.fetch(c.req.raw)
     })
   }
+  // Only the parent can register or retire a run. HTTP requests still need
+  // the normal instance token. A delayed exit must not cancel a newer lease.
+  const children = new Map<Platform, { run: string; id?: number; lease?: string }>()
+  function retireChild(kind: Platform, run: string) {
+    const child = children.get(kind)
+    if (!child || child.run !== run) return
+    children.delete(kind)
+    if (!child.id) return
+    platformStopped(child.id, run)
+    if (!child.lease) return
+    try {
+      db.prepare('UPDATE collector_instances SET round_key=NULL,round_until=NULL WHERE id=? AND round_key=?')
+        .run(child.id, child.lease)
+    } catch {
+      console.error('采集轮次未能释放，将等待原租约到期。')
+    }
+  }
+  function onChild(message: unknown) {
+    if (!message || typeof message !== 'object') return
+    const { type, kind, run } = message as Record<string, unknown>
+    if ((kind !== 'youtube-api' && kind !== 'xyz') || typeof run !== 'string' || !run) return
+    if (type === 'silk-collector-start') children.set(kind, { run })
+    if (type === 'silk-collector-stop') retireChild(kind, run)
+  }
+  if (launched && !maintenanceMode) process.on('message', onChild)
   function identity(c: Context) {
     const channel = c.req.header('x-silk-collector-kind')
     if (channel !== 'youtube' && channel !== 'xiaoyuzhou') return
@@ -90,18 +115,29 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
     const target = identity(c)
     if (!target) return c.json({ error: 'unauthorized' }, 401)
     const { id, kind } = target
+    const run = launched ? c.req.header('x-silk-collector-run') : undefined
+    const child = run ? children.get(kind) : undefined
+    if (run && (!child || child.run !== run || (child.id && child.id !== id))) {
+      return c.json({ error: '采集进程已退出' }, 409)
+    }
+    const firstContact = child && !child.id
+    if (child) child.id = id
     const row = db.prepare('SELECT enabled,round_key,round_until,last_seen FROM collector_instances WHERE id=?').get(id)!
     const now = Date.now()
     const live = Number(row.round_until) > now
     const owns = live && row.round_key === input?.roundLease
     const action = input?.action
     const draining = !row.enabled && jobs(id) > 0
-    if(action!=='claimChannelRefresh'||now-Number(row.last_seen)>30000)platformSeen(id, kind)
+    if (action !== 'claimChannelRefresh' || now - Number(row.last_seen) > 30000 || firstContact)
+      platformSeen(id, kind, run)
     if(kind==='youtube-api'&&action==='claimChannelRefresh'&&input.readerV1===true)readerHeartbeat(id)
     if (kind === 'xyz' && action === 'loginPlan') readerHeartbeat(id, input.historyV1 === true)
     // Short polls are not rounds. Only acquisition work has a bounded lease.
     if (action === 'beginRound') {
-      if (!row.enabled || live) return c.json({ paused: true })
+      if (!row.enabled) return c.json({ paused: true })
+      // A whole-server restart may leave a previous lease in SQLite.
+      // Wait for expiry without taking another owner's round or sleeping a full cycle.
+      if (live) return c.json(child ? { paused: true, retryRound: true } : { paused: true })
       if (!mayCollect(id)) return c.json({ paused:true, setup:true })
       const roundLease = randomUUID()
       db.prepare('UPDATE collector_instances SET round_key=?,round_until=? WHERE id=?').run(
@@ -109,6 +145,7 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
         now + 180000,
         id,
       )
+      if (child) child.lease = roundLease
       return c.json({ roundLease, ...(setupRequired() ? {initialCapture:true} : {}) })
     }
     if (action === 'endRound' || action === 'renewRound') {
@@ -119,6 +156,7 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
         end ? null : now + 180000,
         id,
       )
+      if (end && child) child.lease = undefined
       if (end && setupRequired())
         return c.json({ ok:true, setup:true, initialChecked:platformReceipt(id,kind,input.checkedChannels) })
       return c.json({ ok: true })
@@ -146,12 +184,18 @@ export function platforms(app: Hono, xToken: string, modelConfigured: () => bool
         return c.json({ error: '已暂停' }, 409)
     }
     const result = get(kind, id).source.machine(input)
-    if (action === 'account' || action === 'episodeHistory') platformSeen(id, kind)
+    if (action === 'account' || action === 'episodeHistory') platformSeen(id, kind, run)
     return result
   }
   return {
     identity,
     machine,
+    stop() {
+      // The launcher stops its children and Server together. Their final
+      // requests may never arrive, so retire owned rounds before DB close.
+      process.off('message', onChild)
+      for (const [kind, child] of children) retireChild(kind, child.run)
+    },
     expire() {
       const yt = get('youtube-api', 2).source
       if ('expire' in yt) yt.expire()

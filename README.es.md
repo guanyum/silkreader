@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Vuelve al terminal del servidor, pulsa Ctrl+C para detenerlo y ejecuta de nuevo `./start.sh`. El script inicia el servidor y los recopiladores configurados. Actualiza la página del asistente.
+En el terminal del servidor, pulsa Ctrl+C y vuelve a ejecutar `./start.sh`. Actualiza la página del asistente. Si hay un error de configuración, el script lo indica en el terminal y omite solo el recopilador afectado. El servidor y los demás recopiladores bien configurados se inician con normalidad. Corrige la configuración, pulsa Ctrl+C y vuelve a ejecutar `./start.sh`.
+
+Mientras el script esté en ejecución, reiniciará automáticamente cualquier recopilador de YouTube o Xiaoyuzhou que se cierre. Si se cierra varias veces seguidas, la espera entre intentos aumenta hasta un máximo de 60 segundos. Al pulsar Ctrl+C se cancelan los reintentos pendientes.
 
 #### B · En otro dispositivo
 

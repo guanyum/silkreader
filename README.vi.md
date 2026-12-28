@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Quay lại cửa sổ dòng lệnh đang chạy Server, nhấn Ctrl+C để dừng rồi chạy lại `./start.sh`. Trình khởi chạy sẽ khởi động Server cùng các bộ thu đã cấu hình. Tải lại trang thiết lập đang mở.
+Trong cửa sổ dòng lệnh đang chạy Server, nhấn Ctrl+C rồi chạy lại `./start.sh`. Tải lại trang thiết lập. Nếu cấu hình của một bộ thu bị lỗi, trình khởi chạy sẽ báo lỗi và chỉ bỏ qua bộ thu đó. Server và các bộ thu khác có cấu hình hợp lệ vẫn khởi động bình thường. Sau khi sửa cấu hình, hãy khởi động lại theo các bước trên.
+
+Khi trình khởi chạy còn hoạt động, bộ thu YouTube hoặc Xiaoyuzhou sẽ tự động khởi động lại sau khi dừng. Nếu bộ thu liên tục dừng, thời gian chờ giữa các lần thử sẽ tăng dần đến tối đa 60 giây. Nhấn Ctrl+C để dừng trình khởi chạy và hủy các lần thử tiếp theo.
 
 #### B · Thiết bị khác
 

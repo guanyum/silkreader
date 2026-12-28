@@ -118,7 +118,9 @@ node -e '
 ' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
 ```
 
-Sunucunun çalıştığı terminale dönün. Ctrl+C ile sunucuyu durdurun, ardından `./start.sh` komutunu yeniden çalıştırın. Başlatıcı, sunucuyu ve yapılandırdığınız toplayıcıları birlikte çalıştırır. Açık olan kurulum sihirbazı sayfasını yenileyin.
+Sunucunun çalıştığı terminalde Ctrl+C tuşlarına basın ve `./start.sh` komutunu yeniden çalıştırın. Kurulum sihirbazının sayfasını yenileyin. Başlatıcı bir yapılandırma hatası bulursa hatayı bildirir ve yalnızca ilgili toplayıcıyı atlar. Sunucu ve doğru yapılandırılmış diğer toplayıcılar normal şekilde başlar. Yapılandırmayı düzeltip aynı adımlarla yeniden başlatın.
+
+Başlatıcı çalıştığı sürece YouTube veya Xiaoyuzhou toplayıcısı kapandığında otomatik olarak yeniden başlar. Toplayıcı art arda kapanırsa bekleme süresi kademeli olarak en fazla 60 saniyeye çıkar. Başlatıcıyı Ctrl+C ile durdurduğunuzda bekleyen denemeler de iptal edilir.
 
 #### B · Başka bir cihaza
 
