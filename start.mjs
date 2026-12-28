@@ -2,7 +2,7 @@ import { fork, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 
 const root = import.meta.dirname
@@ -90,12 +90,6 @@ function collectorOptions([kind, label, configKey, tokenKey]) {
     writableFile(join(options.STATE_DIRECTORY, 'youtube.sqlite'))
   } else {
     options.COLLECTOR_XYZ_STATE_DIR = resolve(env.COLLECTOR_XYZ_STATE_DIR || join(data, kind))
-    const browser = settings.COLLECTOR_XYZ_CHROMIUM_PATH
-    if (browser) {
-      if (!isAbsolute(browser)) throw new ConfigurationError('请填写 Chromium 的绝对路径')
-      accessSync(browser, constants.X_OK)
-      options.COLLECTOR_XYZ_CHROMIUM_PATH = browser
-    }
   }
   return { kind, label, options, configKey, tokenKey }
 }
@@ -180,7 +174,6 @@ async function preflight() {
         if (kind === 'xyz') {
           const { accountFile } = await import('./collector-xyz/account.mjs')
           writableFile(accountFile(options.COLLECTOR_XYZ_STATE_DIR, options[tokenKey]))
-          accessSync(join(root, 'collector-xyz/node_modules/playwright-core/package.json'), constants.R_OK)
         }
       }
       configured.push(collector)

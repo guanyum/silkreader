@@ -75,19 +75,25 @@ export async function publicEpisodeNotes(eid, pid, fetcher = fetch) {
   if (episode?.eid !== eid || (episode.pid ?? episode.podcast?.pid) !== pid) throw Error('unavailable');
   return text(episode.shownotes, maxNotesHtml);
 }
+export async function subscriptionPage(query, cursor) {
+  const page = await query('subscription/list', {
+    sortOrder: 'desc',
+    sortBy: 'subscribedAt',
+    ...(cursor ? { loadMoreKey: cursor } : {}),
+  });
+  if (!Array.isArray(page?.data)) throw Error('unavailable');
+  for (const row of page.data) {
+    if (!id.test(row?.pid) || !text(row.title, 300)) throw Error('invalid subscription');
+  }
+  return page;
+}
 export async function subscriptions(query) {
   const rows = new Map(),
     seen = new Set();
   let cursor;
   do {
-    const page = await query('subscription/list', {
-      sortOrder: 'desc',
-      sortBy: 'subscribedAt',
-      ...(cursor ? { loadMoreKey: cursor } : {}),
-    });
-    if (!Array.isArray(page?.data)) throw Error('unavailable');
+    const page = await subscriptionPage(query, cursor);
     for (const row of page.data) {
-      if (!id.test(row?.pid) || !text(row.title, 300)) throw Error('invalid subscription');
       rows.set(row.pid, { pid: row.pid, name: text(row.title, 300), avatarUrl: showAvatar(row) });
     }
     cursor = page.loadMoreKey;

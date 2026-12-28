@@ -42,9 +42,6 @@ export function envFile(kind: CollectorKind, address: string, placement: Placeme
   const key = 'SILK_SERVER_URL'
   const lines = [key + '=' + serverAddress(address, placement), tokenKeys[kind] + '=' + token]
   if (kind === 'youtube-api') lines.push('COLLECTOR_YOUTUBE_API_KEY=')
-  if (kind === 'xyz') {
-    if (placement === 'other') lines.push('COLLECTOR_XYZ_STATE_DIR=./state')
-    lines.push('# COLLECTOR_XYZ_CHROMIUM_PATH=')
-  }
+  if (kind === 'xyz' && placement === 'other') lines.push('COLLECTOR_XYZ_STATE_DIR=./state')
   return lines.join('\n') + '\n'
 }

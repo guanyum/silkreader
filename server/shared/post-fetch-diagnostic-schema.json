@@ -4,5 +4,5 @@
   "errorTypes": ["Error", "TypeError", "SyntaxError", "ReferenceError", "RangeError", "TimeoutError", "ProtocolError", "unknown"],
   "systemCodes": ["ENOENT", "EACCES", "ENOSPC", "ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EPIPE", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_REFUSED", "ERR_TIMED_OUT", "ERR_NAME_NOT_RESOLVED", "ERR_PROXY_CONNECTION_FAILED", "ERR_TUNNEL_CONNECTION_FAILED", "ERR_ABORTED", "ERR_CERT_AUTHORITY_INVALID"],
   "signals": ["SIGTERM", "SIGKILL", "SIGSEGV", "SIGABRT", "SIGBUS"],
-  "files": ["fetch-post.mjs", "post-fetch-worker.mjs", "playwright-runtime.mjs", "post-fetch-client.mjs", "service.mjs", "x-response-parser.mjs"]
+  "files": ["fetch-post.mjs", "post-fetch-worker.mjs", "post-fetch-client.mjs", "service.mjs", "x-response-parser.mjs"]
 }

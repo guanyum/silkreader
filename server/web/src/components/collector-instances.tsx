@@ -1111,7 +1111,7 @@ const guide = {
   },
   xyz: {
     summary: '扫码同步账号订阅，或单独添加节目',
-    prepare: '手动添加节目无需登录。扫码前请在配置文件中填写 COLLECTOR_XYZ_CHROMIUM_PATH 指向本机 Chromium 或 Chrome。',
+    prepare: '手动添加节目无需登录。同步账号订阅时，请用小宇宙 App 扫码并确认。',
     commands: [],
   },
 }

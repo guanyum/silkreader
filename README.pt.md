@@ -93,7 +93,7 @@ Clique em “Criar e obter configuração” → “Baixar configuração”. Ca
 | --- | --- |
 | X | Mantenha a configuração baixada. Autorize o acesso quando a instância estiver online. |
 | YouTube | Preencha `COLLECTOR_YOUTUBE_API_KEY`. Para sincronizar as assinaturas da conta, você também precisa de [acesso somente para leitura](YOUTUBE.md). Instalar o Python 3 ajuda a identificar os Shorts. |
-| Xiaoyuzhou | Você pode adicionar podcasts manualmente sem fazer login. Para sincronizar as assinaturas por QR Code, remova o `#` do início da linha `COLLECTOR_XYZ_CHROMIUM_PATH` e informe o caminho do executável do Chrome ou Chromium. |
+| Xiaoyuzhou | Use o arquivo baixado sem alterações. Você pode adicionar podcasts manualmente sem fazer login. Para sincronizar suas assinaturas, escaneie o código QR com o aplicativo Xiaoyuzhou e confirme o login. |
 
 **Em seguida, inicie o coletor.** Escolha A ou B de acordo com o local de instalação. Os exemplos usam o YouTube. Substitua `silk-youtube-api-4.env` pelo nome do arquivo baixado e escolha a pasta da sua plataforma.
 

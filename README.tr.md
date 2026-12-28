@@ -93,7 +93,7 @@ Arayüz dilini ve çeviri dilini ayrı ayrı seçin. ChatGPT aboneliği kullanı
 | --- | --- |
 | X | İndirdiğiniz ayarları koruyun. Örnek çevrimiçi olduğunda yetki verin. |
 | YouTube | `COLLECTOR_YOUTUBE_API_KEY` değerini girin. Hesap aboneliklerini eşitlemek için ayrıca [salt okuma yetkisi](YOUTUBE.md) gerekir. Python 3’ü kurmak Shorts videolarının tanınmasına yardımcı olur. |
-| Xiaoyuzhou | Programları elle eklemek için oturum açmanız gerekmez. QR koduyla abonelikleri eşitlemek için `COLLECTOR_XYZ_CHROMIUM_PATH` satırının başındaki `#` işaretini kaldırın ve Chrome veya Chromium çalıştırılabilir dosyasının yolunu girin. |
+| Xiaoyuzhou | İndirdiğiniz dosyayı olduğu gibi kullanın. Oturum açmadan elle program ekleyebilirsiniz. Aboneliklerinizi eşitlemek için Xiaoyuzhou uygulamasıyla QR kodunu tarayın ve oturum açmayı onaylayın. |
 
 **Şimdi toplayıcıyı başlatın.** Kurulum konumuna göre A veya B seçeneğini izleyin. Aşağıdaki örnekler YouTube içindir. `silk-youtube-api-4.env` yerine indirdiğiniz dosyanın adını kullanın ve dizini platforma göre seçin.
 

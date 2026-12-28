@@ -2,7 +2,7 @@
 
 ## 环境与启动
 
-在 macOS 上用 Node.js 24.20.0 验证。启动脚本支持 Node.js 24.x 和 POSIX shell。分发包包含运行库，无需 npm 或额外数据库。小宇宙扫码需要本机安装 Chrome 或 Chromium。YouTube 账号授权示例和 Shorts 辅助识别使用 Python 3。GitHub 的 Source code 归档需要先[从源码构建](#从源码构建)。
+在 macOS 上用 Node.js 24.20.0 验证。启动脚本支持 Node.js 24.x 和 POSIX shell。分发包包含运行库，无需 npm 或额外数据库。YouTube 账号授权示例和 Shorts 辅助识别使用 Python 3。GitHub 的 Source code 归档需要先[从源码构建](#从源码构建)。
 
 1. 从 [README 的下载入口](README.md)取得分发包，按 Release 公布的 SHA-256 核对文件。
 2. 解压后进入目录，运行 `./start.sh`。脚本先验证 Node.js、内置 SQLite、依赖和目录写入权限。通过后才会打开业务库，自动建表和索引。
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | X API · `x-api.env` | 仅需原下载文件 | 在「配置 X 应用」完成下方授权，再启用「我的关注」或添加列表、作者 |
 | YouTube · `youtube-api.env` | 填写 `COLLECTOR_YOUTUBE_API_KEY`，同步账号另按[授权手册](YOUTUBE.md)配置只读 OAuth | 添加频道或查看账号订阅 |
-| 小宇宙 · `xyz.env` | 手动订阅无需登录。扫码同步请去掉 `COLLECTOR_XYZ_CHROMIUM_PATH` 行开头的 `#`，填入本机浏览器可执行文件的绝对路径 | 添加节目，或在账号订阅下使用本人账号扫码 |
+| 小宇宙 · `xyz.env` | 仅需原下载文件 | 免登录手动添加节目，或用小宇宙 App 扫码同步账号订阅 |
 
 启动器默认每个平台读取一份同机配置。另开终端保存配置，若启动 Server 时设置了 `SILK_DATA_DIR`，在这里也要设为相同的绝对路径。下面以第一个 X API 实例为例，按实际文件名、平台和编号调整。出现 `EEXIST` 表示目标已存在，原文件已保留。请先核对所属实例。
 
@@ -39,7 +39,7 @@ node -e '
 
 **X 应用授权**。在自己的 X 开发者应用启用 OAuth 2.0 用户授权，登记页面显示的完整回调地址。同机默认端口下可用 `http://127.0.0.1:3000/oauth/x/callback`。所需权限为 `tweet.read users.read list.read offline.access`。填入 Client ID，公开客户端可留空 Client Secret，机密客户端需填写。保存后完成授权并确认绑定。
 
-**小宇宙浏览器**。macOS 的 Chrome 示例为 `COLLECTOR_XYZ_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`。浏览器本体不随包分发。请在有权使用网页会话和订阅数据的前提下连接。
+**小宇宙账号同步。** 在小宇宙的「账号订阅」中点击「扫码连接」，用小宇宙 App 扫码并确认登录。采集机无需安装浏览器。二维码失效后点击「重试」获取新码。请使用自己的账号，不要分享登录二维码或会话文件。
 
 **异机安装**。先准备采集机可访问的受限 HTTPS 入口。X 还需要支持 WSS。按 [README](README.md) 安装步骤的 B 部分，在另一台设备上使用同版本发行包。每个实例单独运行，分别保存配置和状态。默认情况下，异机 X 在采集器工作目录的 `data/` 保存账号，YouTube 使用 `youtube.sqlite`，小宇宙使用下载配置中指定的 `./state/`。重启时回到原工作目录。备份时别漏掉采集机。
 

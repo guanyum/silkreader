@@ -325,3 +325,22 @@ test('并发迁移不会将旧会话复制给不同的实例', async (t) => {
   const states = await Promise.all(tokens.map(token => createAccount(dir, token).read()));
   assert.deepEqual(states.filter(Boolean), [session]);
 });
+
+test('独立安装使用随包二维码编码器输出可展示的 PNG', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'silk-podcast-qr-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const id = 'a'.repeat(24);
+  const account = createAccount(dir, 'test-instance', async endpoint => {
+    assert.ok(endpoint.endsWith('/auth/qrcode/create'));
+    return Response.json({ id, url: 'https://h5.xiaoyuzhoufm.com/oauth?qrcode_id=' + id });
+  });
+  let image;
+  await assert.rejects(account.login((state, png) => {
+    assert.equal(state, 'ready');
+    image = png;
+    return { stale: true };
+  }, () => true), /login expired/);
+  assert.match(image, /^data:image\/png;base64,[a-zA-Z0-9+/=]{20,500000}$/);
+  assert.equal(Buffer.from(image.split(',')[1], 'base64').subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(await account.read(), null);
+});

@@ -93,7 +93,7 @@ Select **Create and get configuration** → **Download configuration**. Each ins
 | --- | --- |
 | X | Keep the downloaded file as is. Authorize the app once the instance is online. |
 | YouTube | Set `COLLECTOR_YOUTUBE_API_KEY`. To sync account subscriptions, also grant [read-only access](YOUTUBE.md). Installing Python 3 helps identify Shorts. |
-| Xiaoyuzhou | You can add shows manually without signing in. To sync subscriptions by scanning a QR code, remove the leading `#` from the `COLLECTOR_XYZ_CHROMIUM_PATH` line and enter the path to the Chrome or Chromium executable. |
+| Xiaoyuzhou | Use the downloaded file as is. You can add shows manually without signing in. To sync subscriptions, scan the QR code with the Xiaoyuzhou app and confirm. |
 
 **Start the collector.** Choose A or B below. The examples use YouTube. Replace `silk-youtube-api-4.env` with the name of your downloaded file and use the row for your platform.
 

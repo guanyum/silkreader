@@ -93,7 +93,7 @@ Klicke auf „Instanz erstellen und Konfiguration abrufen“ → „Instanzkonfi
 | --- | --- |
 | X | Behalte die heruntergeladene Konfiguration. Autorisiere den Zugriff, sobald die Instanz online ist. |
 | YouTube | Trage `COLLECTOR_YOUTUBE_API_KEY` ein. Zum Abgleich deiner Konto-Abos brauchst du außerdem eine [Freigabe für den Lesezugriff](YOUTUBE.md). Python 3 hilft bei der Erkennung von Shorts. |
-| Xiaoyuzhou | Zum manuellen Hinzufügen von Podcasts ist keine Anmeldung nötig. Für den Abgleich per QR-Code entfernst du das `#` am Anfang der Zeile `COLLECTOR_XYZ_CHROMIUM_PATH` und trägst den Pfad zur ausführbaren Datei von Chrome oder Chromium ein. |
+| Xiaoyuzhou | Verwende die heruntergeladene Datei unverändert. Du kannst Podcasts ohne Anmeldung manuell hinzufügen. Um deine Abos zu synchronisieren, scanne den QR-Code mit der Xiaoyuzhou-App und bestätige die Anmeldung. |
 
 **Starte jetzt den Collector.** Folge je nach Installationsort den Anweisungen unter A oder B. Die Beispiele verwenden YouTube. Ersetze `silk-youtube-api-4.env` durch den Namen deiner heruntergeladenen Datei und wähle den Ordner für deine Plattform.
 

@@ -93,7 +93,7 @@ Cliquez sur « Créer l’instance et obtenir la configuration » → « Téléc
 | --- | --- |
 | X | Conservez le fichier téléchargé. Accordez l’autorisation une fois l’instance en ligne. |
 | YouTube | Renseignez `COLLECTOR_YOUTUBE_API_KEY`. La synchronisation des abonnements du compte nécessite aussi une [autorisation en lecture seule](YOUTUBE.md). Python 3 aide à identifier les Shorts. |
-| Xiaoyuzhou | L’ajout manuel d’un podcast ne nécessite aucune connexion. Pour synchroniser les abonnements par code QR, retirez le `#` au début de la ligne `COLLECTOR_XYZ_CHROMIUM_PATH` et indiquez le chemin de l’exécutable de Chrome ou Chromium. |
+| Xiaoyuzhou | Utilisez le fichier téléchargé tel quel. Vous pouvez ajouter des podcasts manuellement sans vous connecter. Pour synchroniser vos abonnements, scannez le code QR avec l’application Xiaoyuzhou et confirmez la connexion. |
 
 **Démarrez ensuite le collecteur.** Suivez la procédure A ou B selon la machine choisie. Les exemples utilisent YouTube. Remplacez `silk-youtube-api-4.env` par le nom du fichier téléchargé et choisissez le dossier de votre plateforme.
 

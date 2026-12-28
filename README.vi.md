@@ -93,7 +93,7 @@ Nhấn “Tạo bộ thu và lấy cấu hình” → “Tải tệp cấu hình
 | --- | --- |
 | X | Giữ nguyên cấu hình đã tải xuống. Cấp quyền khi bộ thu trực tuyến. |
 | YouTube | Điền `COLLECTOR_YOUTUBE_API_KEY`. Để đồng bộ các kênh đã đăng ký của tài khoản, bạn còn cần [quyền chỉ đọc](YOUTUBE.md). Cài thêm Python 3 sẽ giúp nhận diện video Shorts. |
-| Xiaoyuzhou | Bạn có thể thêm chương trình thủ công mà không cần đăng nhập. Để quét mã QR đồng bộ đăng ký, bỏ dấu `#` ở đầu dòng `COLLECTOR_XYZ_CHROMIUM_PATH` và nhập đường dẫn đến tệp thực thi Chrome hoặc Chromium. |
+| Xiaoyuzhou | Giữ nguyên tệp đã tải xuống. Bạn có thể thêm chương trình thủ công mà không cần đăng nhập. Để đồng bộ các chương trình đã đăng ký, hãy dùng ứng dụng Xiaoyuzhou quét mã QR và xác nhận đăng nhập. |
 
 **Tiếp theo, khởi động bộ thu.** Chọn A hoặc B tùy nơi cài đặt. Ví dụ dưới đây dùng YouTube. Hãy thay `silk-youtube-api-4.env` bằng tên tệp thực tế đã tải xuống và chọn thư mục phù hợp với nền tảng.
 

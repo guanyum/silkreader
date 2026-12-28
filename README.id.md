@@ -93,7 +93,7 @@ Pilih **Buat dan dapatkan konfigurasi** → **Unduh konfigurasi**. Setiap instan
 | --- | --- |
 | X | Biarkan konfigurasi seperti saat diunduh. Lakukan otorisasi setelah instans terhubung. |
 | YouTube | Isi `COLLECTOR_YOUTUBE_API_KEY`. Sinkronisasi langganan akun juga memerlukan [akses hanya baca](YOUTUBE.md). Python 3 membantu mengenali Shorts. |
-| Xiaoyuzhou | Anda bisa menambahkan siniar secara manual tanpa masuk. Untuk menyinkronkan langganan melalui kode QR, hapus `#` di awal baris `COLLECTOR_XYZ_CHROMIUM_PATH` dan masukkan jalur ke berkas eksekusi Chrome atau Chromium. |
+| Xiaoyuzhou | Gunakan berkas yang diunduh tanpa perubahan. Anda bisa menambahkan siniar secara manual tanpa masuk. Untuk menyinkronkan langganan, pindai kode QR dengan aplikasi Xiaoyuzhou dan konfirmasi proses masuk. |
 
 **Jalankan pengumpul.** Pilih A atau B sesuai lokasi pemasangan. Contoh berikut menggunakan YouTube. Ganti `silk-youtube-api-4.env` dengan nama berkas yang Anda unduh dan gunakan direktori yang sesuai dengan platform Anda.
 

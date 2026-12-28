@@ -93,7 +93,7 @@ cd silkreader-0.9.1
 | --- | --- |
 | X | 保留下载的配置，实例在线后再授权。 |
 | YouTube | 填写 `COLLECTOR_YOUTUBE_API_KEY`。同步账号订阅还需[只读授权](YOUTUBE.md)。安装 Python 3 可辅助识别 Shorts。 |
-| 小宇宙 | 手动添加节目无需登录。要扫码同步订阅，去掉 `COLLECTOR_XYZ_CHROMIUM_PATH` 行首的 `#`，填入 Chrome 或 Chromium 的可执行文件路径。 |
+| 小宇宙 | 保留下载的配置即可。手动添加节目无需登录。同步账号订阅时，请用小宇宙 App 扫码并确认。 |
 
 **再启动采集器。** 按安装位置选择 A 或 B。下方示例使用 YouTube，请将 `silk-youtube-api-4.env` 换成实际下载的文件名，目录按平台选择。
 

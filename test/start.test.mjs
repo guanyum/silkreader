@@ -201,6 +201,27 @@ test('a changed port skips only the mismatched collector and explains how to rec
   assert.equal(readFileSync(join(data, 'x-api/collector.log'), 'utf8'), 'start;stop;')
 })
 
+test('a podcast instance can start without a browser even with a stale executable path', async t => {
+  const f = fixture(t)
+  const marker = join(f.data, 'xyz/started')
+  f.put('collector-xyz/account.mjs', "export const accountFile = dir => dir + '/account.json'")
+  f.put('collector-xyz/service.mjs', `
+    import { writeFileSync } from 'node:fs'
+    if (import.meta.main) {
+      const env = process.env
+      if (!env.COLLECTOR_XYZ_TOKEN || env.COLLECTOR_XYZ_CHROMIUM_PATH) process.exit(2)
+      writeFileSync(env.COLLECTOR_XYZ_STATE_DIR + '/started', 'ready')
+      setInterval(() => {}, 1000)
+    }
+  `)
+  const result = await withServer(f, {
+    COLLECTOR_XYZ_TOKEN: 'mock-podcast-token-for-the-instance',
+    COLLECTOR_XYZ_CHROMIUM_PATH: join(f.app, 'removed-browser'),
+  }, until => until(() => existsSync(marker)))
+  assert.match(result.stdout, /已启动 小宇宙/)
+  assert.doesNotMatch(result.stderr, /配置无效|已跳过/)
+})
+
 test('preflight checks only the current podcast instance session path', async t => {
   const f = fixture(t)
   const { app, put } = f
@@ -212,7 +233,6 @@ test('preflight checks only the current podcast instance session path', async t 
       return dir + '/accounts/instance/account.json'
     }
   `)
-  put('collector-xyz/node_modules/playwright-core/package.json', '{}')
   const state = join(app, 'custom')
   // A directory at the session path cannot be used as a regular file.
   mkdirSync(join(state, 'accounts/instance/account.json'), { recursive: true })

@@ -93,7 +93,7 @@ Pulsa «Crear instancia y obtener configuración» → «Descargar configuració
 | --- | --- |
 | X | Conserva la configuración descargada. Autoriza el acceso cuando la instancia esté en línea. |
 | YouTube | Rellena `COLLECTOR_YOUTUBE_API_KEY`. Para sincronizar las suscripciones de la cuenta también necesitas [acceso de solo lectura](YOUTUBE.md). Instalar Python 3 ayuda a identificar los Shorts. |
-| Xiaoyuzhou | Puedes añadir pódcasts manualmente sin iniciar sesión. Para sincronizar las suscripciones por código QR, quita el `#` al principio de la línea `COLLECTOR_XYZ_CHROMIUM_PATH` e indica la ruta del ejecutable de Chrome o Chromium. |
+| Xiaoyuzhou | Usa el archivo descargado sin modificarlo. Puedes añadir pódcasts manualmente sin iniciar sesión. Para sincronizar tus suscripciones, escanea el código QR con la app de Xiaoyuzhou y confirma el inicio de sesión. |
 
 **A continuación, inicia el recopilador.** Sigue la opción A o B según el equipo elegido. Los ejemplos usan YouTube. Sustituye `silk-youtube-api-4.env` por el nombre del archivo descargado y elige la carpeta de tu plataforma.
 
