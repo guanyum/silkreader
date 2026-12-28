@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createAccount } from './account.mjs';
+import { createAccount, importLegacyAccount } from './account.mjs';
 import { subscriptions, collectShow, collectPendingNotes, historyReader } from './source.mjs';
 
 export function collectorEndpoint(value) {
@@ -67,11 +67,16 @@ export async function submitHistory(job, read, send) {
 }
 async function main() {
   process.title = 'collector-xyz';
-  const endpoint = collectorEndpoint(process.env.SILK_SERVER_URL),
-    token = process.env.COLLECTOR_XYZ_TOKEN ?? process.env.PODCAST_COLLECTOR_TOKEN;
+  const token = process.env.COLLECTOR_XYZ_TOKEN ?? process.env.PODCAST_COLLECTOR_TOKEN;
   const stateDir = process.env.COLLECTOR_XYZ_STATE_DIR ?? process.env.PODCAST_STATE_DIR;
   if (!token || !stateDir) throw Error('请配置采集令牌与状态目录');
-  const account = createAccount(stateDir);
+  if (process.argv[2] === '--import-legacy-account') {
+    await importLegacyAccount(stateDir, token);
+    console.log('旧小宇宙会话已移动到当前实例目录');
+    return;
+  }
+  const endpoint = collectorEndpoint(process.env.SILK_SERVER_URL);
+  const account = createAccount(stateDir, token);
   async function send(input) {
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -146,6 +151,8 @@ async function main() {
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
   main().catch(() => {
-    console.error('小宇宙 Collector 启动失败，请检查配置');
+    if (process.argv[2] === '--import-legacy-account')
+      console.error('小宇宙旧会话迁移失败，请核对实例配置、旧文件、权限、目标是否已存在及迁移锁');
+    else console.error('小宇宙 Collector 启动失败，请检查配置');
     process.exitCode = 1;
   });

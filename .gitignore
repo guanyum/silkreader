@@ -8,6 +8,8 @@ __pycache__/
 state/
 media-cache/
 account.json
+/collector-xyz/accounts/
+session-*
 client.json
 session.json
 *.pem

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -115,6 +115,77 @@ test('start rejects insecure or misdirected credentials without printing their c
     assert.match(result.stderr, /X API 配置/)
     assert.equal((result.stdout + result.stderr).includes(secret), false)
     assert.equal(existsSync(db), false)
+  }
+})
+
+test('a changed port explains how to keep the token and recover without opening the database', t => {
+  const { run, db, data } = fixture(t)
+  const token = 'only-for-testing-collector-configuration'
+  const bytes = 'SILK_SERVER_URL=http://127.0.0.1:3000\nCOLLECTOR_XYZ_TOKEN=' + token
+  mkdirSync(data, { recursive: true })
+  const path = join(data, 'xyz.env')
+  writeFileSync(path, bytes, { mode: 0o600 })
+  const result = run({ SERVER_PORT: '3100' })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /恢复原端口.*保留令牌.*SILK_SERVER_URL.*http:\/\/127\.0\.0\.1:3100/)
+  assert.doesNotMatch(result.stderr, /重新下载/)
+  assert.ok(!(result.stdout + result.stderr).includes(token))
+  assert.equal(readFileSync(path, 'utf8'), bytes)
+  assert.ok(!existsSync(db))
+})
+
+test('preflight checks only the current podcast instance session path', t => {
+  const { app, run, db, put } = fixture(t)
+  const token = 'mock-podcast-token-for-the-instance'
+  put('collector-xyz/service.mjs')
+  put('collector-xyz/account.mjs', `
+    export function accountFile(dir, token) {
+      if (token !== '${token}') throw Error('unexpected token')
+      return dir + '/accounts/instance/account.json'
+    }
+  `)
+  put('collector-xyz/node_modules/playwright-core/package.json', '{}')
+  const state = join(app, 'custom')
+  // A directory at the session path cannot be used as a regular file.
+  mkdirSync(join(state, 'accounts/instance/account.json'), { recursive: true })
+  const result = run({ COLLECTOR_XYZ_STATE_DIR: state, COLLECTOR_XYZ_TOKEN: token, SILK_SERVER_URL: 'http://127.0.0.1:3000' })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /小宇宙.*需要普通文件/)
+  assert.ok(!existsSync(db))
+})
+
+test('installation examples honor the chosen directory and preserve existing files and symlinks', t => {
+  const { env, home, data } = fixture(t)
+  const downloads = join(home, 'Downloads')
+  mkdirSync(downloads)
+  for (const [guide, kind] of [['README.md', 'youtube-api'], ['INSTALL.md', 'x-api']]) {
+    const body = readFileSync(new URL('../' + guide, import.meta.url), 'utf8')
+    const script = [...body.matchAll(/`{3}sh\n([\s\S]*?)\n`{3}/g)]
+      .map(match => match[1]).find(cmd => cmd.includes('SILK_DATA_DIR'))
+    assert.ok(script, guide)
+    const source = join(downloads, 'silk-' + kind + '-4.env')
+    const install = extra => spawnSync('/bin/sh', ['-c', script], { env: { ...env, ...extra }, cwd: home, encoding: 'utf8' })
+    const custom = join(home, 'chosen data')
+    const target = join(custom, kind + '.env')
+    const settings = { SILK_DATA_DIR: custom }
+    const original = join(data, kind + '.env')
+    assert.notEqual(install(settings).status, 0)
+    assert.ok(!existsSync(target))
+    writeFileSync(source, 'first')
+    assert.equal(install(settings).status, 0)
+    assert.ok(!existsSync(original))
+    assert.equal(statSync(target).mode & 0o777, 0o600)
+    writeFileSync(source, 'different')
+    const repeated = install(settings)
+    assert.notEqual(repeated.status, 0)
+    assert.match(repeated.stderr, /EEXIST/)
+    assert.equal(readFileSync(target, 'utf8'), 'first')
+    assert.equal(install().status, 0)
+    assert.equal(readFileSync(original, 'utf8'), 'different')
+    rmSync(original)
+    symlinkSync(target, original)
+    assert.notEqual(install().status, 0)
+    assert.equal(readFileSync(target, 'utf8'), 'first')
   }
 })
 

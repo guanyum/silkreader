@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="704" viewBox="0 0 720 704" role="img" aria-labelledby="title desc">
+  <title id="title">Silk Reader setup</title>
+  <desc id="desc">Start Silk Server, connect a model, choose categories, add a collector instance and download its configuration. Run the collector on the server or on another device, then subscribe and start the first collection.</desc>
+  <rect width="720" height="704" fill="#fff" rx="24"/>
+  <g fill="none" stroke="#809ab8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M360 102v28m-8-8 8 8 8-8M360 218v28m-8-8 8 8 8-8"/>
+    <path d="M360 334v12a10 10 0 0 1-10 10H197q-12 0-12 12v7m-8-8 8 8 8-8"/>
+    <path d="M360 334v12a10 10 0 0 0 10 10h153q12 0 12 12v7m-8-8 8 8 8-8"/>
+    <path d="M185 559v11q0 12 12 12h326q12 0 12-12v-11M360 582v17m-8-8 8 8 8-8"/>
+  </g>
+  <g stroke-width="2">
+    <rect x="20" y="16" width="680" height="86" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="20" y="132" width="680" height="86" rx="18" fill="#f6f9fd" stroke="#d6e1ed"/>
+    <rect x="20" y="248" width="680" height="86" rx="18" fill="#f6f9fd" stroke="#d6e1ed"/>
+    <rect x="20" y="378" width="330" height="181" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="370" y="378" width="330" height="181" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="20" y="602" width="680" height="86" rx="18" fill="#eaf8f5" stroke="#a8dfd2"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" fill="#142c49">
+    <g fill="#1267ce" font-weight="600">
+      <text x="48" y="68">Start server</text>
+      <text x="48" y="184">Steps 1–2</text>
+      <text x="48" y="300">Step 3</text>
+    </g>
+    <text x="236" y="68">Unpack and run ./start.sh</text>
+    <text x="236" y="184">Verify the model and categories</text>
+    <text x="236" y="300">Add instance and get config file</text>
+    <g text-anchor="middle">
+      <g fill="#1267ce" font-weight="650" font-size="27">
+        <text x="185" y="426">A · On the server</text>
+        <text x="535" y="426">B · Another device</text>
+      </g>
+      <g font-size="24" fill="#344f70">
+        <text x="185" y="470">Save config in data dir</text>
+        <text x="185" y="506">Run ./start.sh again</text>
+        <text x="185" y="542">Both services start</text>
+        <text x="535" y="470">Unpack same release</text>
+        <text x="535" y="506">Put config in collector dir</text>
+        <text x="535" y="542">Start the collector only</text>
+      </g>
+    </g>
+    <text x="48" y="654" fill="#087662" font-weight="600">Steps 3–4</text>
+    <text x="236" y="654">Subscribe and start collection</text>
+  </g>
+</svg>

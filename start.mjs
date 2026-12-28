@@ -65,7 +65,7 @@ function collectorOptions([kind, label, configKey, tokenKey]) {
   const token = settings[tokenKey]
   if (!token || !/^[A-Za-z0-9._~-]+$/.test(token) || token.length < (kind === 'x-api' ? 24 : 32)) throw Error('缺少有效的实例令牌')
   if ((settings.SILK_SERVER_URL || '').replace(/\/+$/, '') !== url) {
-    throw Error('实例地址与当前 Server 不一致，请重新下载同机配置')
+    throw Error('实例地址与当前 Server 不一致。请恢复原端口，或核对同机实例后保留令牌，将 SILK_SERVER_URL 改为 ' + url + ' 再重启')
   }
   // Never pass arbitrary keys from the downloaded file to a child process.
   const options = { SILK_SERVER_URL: url, [tokenKey]: token }
@@ -88,7 +88,6 @@ function collectorOptions([kind, label, configKey, tokenKey]) {
     writableFile(join(options.STATE_DIRECTORY, 'youtube.sqlite'))
   } else {
     options.COLLECTOR_XYZ_STATE_DIR = resolve(env.COLLECTOR_XYZ_STATE_DIR || join(data, kind))
-    writableFile(join(options.COLLECTOR_XYZ_STATE_DIR, 'account.json'))
     const browser = settings.COLLECTOR_XYZ_CHROMIUM_PATH
     if (browser) {
       if (!isAbsolute(browser)) throw Error('请填写 Chromium 的绝对路径')
@@ -159,7 +158,11 @@ async function preflight() {
       tokens.add(token)
       if (kind !== 'x-api') {
         await import('./collector-' + kind + '/service.mjs')
-        if (kind === 'xyz') accessSync(join(root, 'collector-xyz/node_modules/playwright-core/package.json'), constants.R_OK)
+        if (kind === 'xyz') {
+          const { accountFile } = await import('./collector-xyz/account.mjs')
+          writableFile(accountFile(collector.options.COLLECTOR_XYZ_STATE_DIR, token))
+          accessSync(join(root, 'collector-xyz/node_modules/playwright-core/package.json'), constants.R_OK)
+        }
       }
       configured.push(collector)
     } catch (error) {

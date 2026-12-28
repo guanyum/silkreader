@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { submitHistory } from '../../collector-xyz/service.mjs';
+import { runRound, submitHistory } from '../../collector-xyz/service.mjs';
 import { historyReader, normalizeEpisode, publicShow, publicEpisodeNotes, subscriptions, collectShow, collectPendingNotes } from '../../collector-xyz/source.mjs';
-import { createAccount } from '../../collector-xyz/account.mjs';
+import { accountFile, createAccount, importLegacyAccount } from '../../collector-xyz/account.mjs';
 import { parsePodcast } from '../shared/xiaoyuzhou.ts';
 import { parsePodcastNotes } from '../src/podcast-notes.ts';
 
@@ -239,15 +240,88 @@ test('续期轮换后重启可复用，凭据文件仅服务账户可读', async
       ? new Response(null, { status: 401 })
       : Response.json({ data: [] });
   };
-  const a = createAccount(dir, fetcher);
+  const a = createAccount(dir, 'same-instance', fetcher);
   await a.save(old);
   await a.query('subscription/list', {});
-  const b = createAccount(dir, fetcher);
+  const b = createAccount(dir, 'same-instance', fetcher);
   assert.equal((await b.read())['x-jike-refresh-token'], 'rotated');
   await b.query('episode/list', { pid });
   assert.equal(used, 1);
-  assert.equal((await stat(path.join(dir, 'account.json'))).mode & 0o777, 0o600);
+  assert.equal((await stat(accountFile(dir, 'same-instance'))).mode & 0o777, 0o600);
   const fresh = { 'x-jike-access-token': 'new-login', 'x-jike-refresh-token': 'new-refresh' };
   await Promise.all([a.save(fresh), a.save(old, 'new')]);
   assert.deepEqual(await b.read(), fresh);
+});
+
+test('实例重建不会沿用旧会话，共用状态目录的登录相互独立', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'silk-podcast-binding-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = 'first-instance-token';
+  const second = 'replacement-token';
+  const old = { 'x-jike-access-token': 'old', 'x-jike-refresh-token': 'old-refresh' };
+  const fresh = { 'x-jike-access-token': 'fresh', 'x-jike-refresh-token': 'new-refresh' };
+  const calls = [];
+  const fetcher = async (_url, opts) => {
+    calls.push(opts.headers['x-jike-access-token']);
+    return Response.json({ data: [{ pid, title: 'Example' }] });
+  };
+  assert.throws(() => createAccount(dir, ''), /令牌/);
+  assert.ok(!accountFile(dir, first).includes(first));
+  const prior = createAccount(dir, first, fetcher);
+  await prior.save(old);
+  const replacement = createAccount(dir, second, fetcher);
+  assert.equal(await replacement.read(), null);
+  await assert.rejects(replacement.query('episode/list', { pid }), /reauth/);
+  const reports = [];
+  const send = async (payload) => { reports.push(payload); };
+  await runRound({ account: replacement, send, accountOnly: true });
+  assert.deepEqual(reports, [{ action: 'account', status: 'disconnected' }]);
+  assert.deepEqual(calls, []);
+  await replacement.save(fresh);
+  await runRound({ account: createAccount(dir, second, fetcher), send, accountOnly: true });
+  assert.equal(reports[1].shows[0].pid, pid);
+  assert.deepEqual(calls, ['fresh']);
+  assert.deepEqual(await prior.read(), old);
+  assert.deepEqual(await replacement.read(), fresh);
+});
+
+test('旧版账号仅可停机显式迁移一次，已有登录不覆盖，失败保留源文件', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'silk-podcast-legacy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'account.json');
+  const token = 'original-instance';
+  const owner = createAccount(dir, token);
+  const other = createAccount(dir, 'other-instance');
+  const session = { 'x-jike-access-token': 'legacy', 'x-jike-refresh-token': 'refresh' };
+  await writeFile(source, JSON.stringify(session), { mode: 0o600 });
+  assert.equal(await owner.read(), null);
+  assert.equal(await other.read(), null);
+  await other.save({ ...session, 'x-jike-access-token': 'other' });
+  await assert.rejects(importLegacyAccount(dir, 'other-instance'), { code: 'EEXIST' });
+  assert.equal((await other.read())['x-jike-access-token'], 'other');
+  assert.deepEqual(JSON.parse(await readFile(source, 'utf8')), session);
+  const result = execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../../collector-xyz/service.mjs'), '--import-legacy-account'], {
+    env: { COLLECTOR_XYZ_TOKEN: token, COLLECTOR_XYZ_STATE_DIR: dir },
+    encoding: 'utf8', timeout: 10000,
+  });
+  assert.match(result, /已移动/);
+  assert.doesNotMatch(result, /original-instance|legacy|refresh/);
+  assert.deepEqual(await owner.read(), session);
+  assert.equal((await stat(accountFile(dir, token))).mode & 0o777, 0o600);
+  await assert.rejects(stat(source), { code: 'ENOENT' });
+  await assert.rejects(importLegacyAccount(dir, 'replacement'), { code: 'ENOENT' });
+  assert.equal(await createAccount(dir, 'replacement').read(), null);
+});
+
+test('并发迁移不会将旧会话复制给不同的实例', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'silk-podcast-import-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'account.json');
+  const session = { 'x-jike-access-token': 'old', 'x-jike-refresh-token': 'refresh' };
+  await writeFile(source, JSON.stringify(session), { mode: 0o600 });
+  const tokens = ['instance-a', 'instance-b'];
+  const results = await Promise.allSettled(tokens.map(token => importLegacyAccount(dir, token)));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  const states = await Promise.all(tokens.map(token => createAccount(dir, token).read()));
+  assert.deepEqual(states.filter(Boolean), [session]);
 });

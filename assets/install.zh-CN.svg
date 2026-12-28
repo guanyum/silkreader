@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="704" viewBox="0 0 720 704" role="img" aria-labelledby="title desc">
+  <title id="title">Silk Reader 首次安装顺序</title>
+  <desc id="desc">先解压发行包并启动 Server。在初始化向导中连接模型、确认分类、创建实例并下载配置。采集器与 Server 同机时，保存配置后重启启动器。使用另一台设备时，在采集机上单独运行采集器。实例在线后添加订阅、确认数据源并开始首次采集。</desc>
+  <rect width="720" height="704" fill="#fff" rx="24"/>
+  <g fill="none" stroke="#809ab8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M360 102v28m-8-8 8 8 8-8M360 218v28m-8-8 8 8 8-8"/>
+    <path d="M360 334v12a10 10 0 0 1-10 10H197q-12 0-12 12v7m-8-8 8 8 8-8"/>
+    <path d="M360 334v12a10 10 0 0 0 10 10h153q12 0 12 12v7m-8-8 8 8 8-8"/>
+    <path d="M185 559v11q0 12 12 12h326q12 0 12-12v-11M360 582v17m-8-8 8 8 8-8"/>
+  </g>
+  <g stroke-width="2">
+    <rect x="20" y="16" width="680" height="86" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="20" y="132" width="680" height="86" rx="18" fill="#f6f9fd" stroke="#d6e1ed"/>
+    <rect x="20" y="248" width="680" height="86" rx="18" fill="#f6f9fd" stroke="#d6e1ed"/>
+    <rect x="20" y="378" width="330" height="181" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="370" y="378" width="330" height="181" rx="18" fill="#edf5ff" stroke="#bdd8fc"/>
+    <rect x="20" y="602" width="680" height="86" rx="18" fill="#eaf8f5" stroke="#a8dfd2"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="26" fill="#142c49">
+    <g fill="#1267ce" font-weight="600">
+      <text x="48" y="68">启动 Server</text>
+      <text x="48" y="184">向导 1–2</text>
+      <text x="48" y="300">向导 3</text>
+    </g>
+    <text x="236" y="68">解压发行包，运行 ./start.sh</text>
+    <text x="236" y="184">连接 AI 模型，确认阅读分类</text>
+    <text x="236" y="300">添加实例，下载配置文件</text>
+    <g text-anchor="middle">
+      <g fill="#1267ce" font-weight="650" font-size="27">
+        <text x="185" y="426">A · 与 Server 同机</text>
+        <text x="535" y="426">B · 另一台设备</text>
+      </g>
+      <g font-size="24" fill="#344f70">
+        <text x="185" y="470">配置放入数据目录</text>
+        <text x="185" y="506">重新运行 ./start.sh</text>
+        <text x="185" y="542">一起启动服务端和采集器</text>
+        <text x="535" y="470">采集机解压同版发行包</text>
+        <text x="535" y="506">配置放入采集器目录</text>
+        <text x="535" y="542">单独启动采集器</text>
+      </g>
+    </g>
+    <text x="48" y="654" fill="#087662" font-weight="600">向导 3–4</text>
+    <text x="236" y="654">实例在线后添加订阅，开始采集</text>
+  </g>
+</svg>

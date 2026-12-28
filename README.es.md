@@ -1,49 +1,64 @@
 # Silk Reader
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Français](README.fr.md) · [Español](README.es.md) · [Deutsch](README.de.md)
+**Sal de tu burbuja. Lee con la suavidad de la seda.**
 
-Sigue las novedades de X, YouTube y Xiaoyuzhou en una misma cronología. Filtra las publicaciones por categoría o puntuación, lee originales y traducciones, mira vídeos, escucha pódcasts y guarda contenido para más tarde.
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **[Español](README.es.md)** · [العربية](README.ar.md) · [Português](README.pt.md) · [हिन्दी](README.hi.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [ไทย](README.th.md) · [한국어](README.ko.md) · [Türkçe](README.tr.md) · [فارسی](README.fa.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-## Antes de descargar
+Silk Reader es un lector que puedes alojar en tu propio equipo. Suscríbete a cuentas de X, canales de YouTube y pódcasts de Xiaoyuzhou. Silk comprueba periódicamente si hay novedades.
 
-Silk Reader es un lector independiente que puedes alojar en tu propio equipo. Las plataformas compatibles no están afiliadas al proyecto ni lo patrocinan. Respeta la legislación y los acuerdos de cada plataforma. Accede solo a contenido autorizado con cuentas y credenciales que tengas derecho a usar. No eludas el inicio de sesión, los pagos, las cuotas ni los límites de frecuencia. Evita la recopilación masiva abusiva, la interrupción de servicios, la vigilancia de personas y las vulneraciones de la privacidad. No copies, distribuyas ni vendas contenido sin autorización.
+<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
 
-La licencia MIT cubre el software. No otorga derechos sobre datos, contenido, marcas o API de terceros. Quien instala el servicio debe comprobar los permisos y los requisitos de tratamiento de datos. Al usar las funciones de YouTube, aceptas los [Términos del Servicio de YouTube](https://www.youtube.com/t/terms). Antes de descargar, lee la [información sobre privacidad, flujo de datos y revocación de permisos](PRIVACY.md), el [acuerdo para desarrolladores de X](https://docs.x.com/developer-terms/agreement), las [políticas de YouTube para desarrolladores](https://developers.google.com/youtube/terms/developer-policies) y las [condiciones de Xiaoyuzhou](https://post.xiaoyuzhoufm.com/podcast-agreement/).
+[▶ Ver la demostración en inglés · 2 min](assets/demo.en.mp4)
 
-## Instalación
+- **Empieza por lo mejor valorado.** Filtra las publicaciones sin leer de las últimas 24 horas, muestra solo las que tengan de 6 a 10 puntos y ordénalas de mayor a menor puntuación. Silk las marca como leídas a medida que avanzas para que no tengas que repasarlas.
+- **Elige por categoría.** De camino al trabajo, selecciona «IA» para ver las últimas noticias en X. En el gimnasio, cambia a «Finanzas» para ver vídeos largos de YouTube.
+- **Sigue la conversación.** Cambia a «Citas» para leer la publicación original junto con las respuestas. Traduce el texto en la propia publicación y consulta tus dudas con la IA.
+- **Guarda contenido para después.** Si no tienes tiempo de ver un vídeo, añádelo a «Leer más tarde». Busca artículos en tus favoritos por palabra clave.
 
-Comprueba que el SHA-256 del archivo coincide con el de las notas de la versión. Para la primera instalación, usa una carpeta de datos vacía. Si el repositorio es privado, inicia sesión en GitHub con una cuenta que tenga acceso.
-
-**[Descargar Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz)**
-
-[Instalación y cuentas](INSTALL.md) · [Actualización y copias de seguridad](UPGRADE.md) · [Compilar desde el código fuente](INSTALL.md#从源码构建) (guías en chino)
-
-![Cronología de escritorio a dos columnas filtrada por categoría](assets/desktop.png)
+**La interfaz y las traducciones admiten 15 idiomas.** Puedes elegirlos por separado. Al instalar Silk por primera vez, se utiliza el idioma del navegador si está disponible. En caso contrario, se usa el inglés. Después puedes cambiarlos en «Ajustes → Sistema».
 
 <details>
-<summary>Ver la cronología en el móvil</summary>
+<summary>Ver todos los idiomas disponibles</summary>
 
-<img src="assets/mobile.png" width="390" alt="Las mismas publicaciones y traducciones en un teléfono">
+Chino simplificado, inglés, japonés, coreano, francés, alemán, español, portugués, árabe, persa, turco, hindi, indonesio, vietnamita y tailandés.
 
 </details>
 
-Las cuentas, publicaciones e ilustraciones de las capturas son ejemplos.
+![Cronología de escritorio con filtros de lectura, puntuación y fecha, y categorías a la izquierda](assets/desktop.en.png)
+
+<details>
+<summary>Ver la cronología en el móvil (ambas capturas usan datos de ejemplo)</summary>
+
+<img src="assets/mobile.en.png" width="340" alt="Cronología de una sola columna con filtro de categorías en el móvil">
+
+</details>
 
 ## Arquitectura
 
-![Los recopiladores envían las novedades de X, YouTube y Xiaoyuzhou a Silk Server. El servidor las guarda en SQLite, consulta los modelos de IA cuando hace falta y muestra una única cronología en el navegador.](assets/architecture.svg)
+![Los recopiladores de X, YouTube y Xiaoyuzhou envían las novedades a Silk Server para mostrarlas en una sola cronología en el navegador. Pueden ejecutarse en el mismo equipo que el servidor o en otros equipos, incluso en ubicaciones diferentes.](assets/architecture.svg)
 
-Los recopiladores y Silk Server pueden ejecutarse en el mismo equipo o en equipos separados, incluso en regiones distintas.
+Cada recopilador consulta su plataforma. El servidor guarda las publicaciones y su estado de lectura en SQLite. Puedes elegir un modelo distinto para cada tarea de clasificación, puntuación, traducción y consultas. Al reproducir audio o vídeo, el navegador accede al servicio multimedia.
 
-## Primeros pasos
+## Instalación
 
-Necesitas Node.js 24 y una clave de API de OpenAI o DeepSeek, o una autorización de ChatGPT. Elige al menos un recopilador. El paquete incluye la aplicación web, el servidor, tres recopiladores y sus dependencias de ejecución. Las plataformas y los proveedores de modelos pueden cobrar por el servicio.
+Primero inicia **Silk Server**. Crea una instancia en el navegador, descarga su configuración y úsala para iniciar el **recopilador**. Basta con conectar una plataforma para empezar a leer.
 
-| Fuente | A qué puedes suscribirte | Requisitos |
-| --- | --- | --- |
-| X API | Cuentas que sigues, listas y autores | Tu propia aplicación de desarrollador de X y autorización OAuth 2.0 |
-| YouTube | Canales individuales y suscripciones de tu cuenta | Tu clave de API. Para sincronizar la cuenta necesitas además OAuth de solo lectura. Consulta la [guía de configuración](YOUTUBE.md). |
-| Xiaoyuzhou | Programas y suscripciones de tu cuenta | Puedes añadir programas sin iniciar sesión. Para sincronizar, instala Chrome o Chromium y escanea el código QR con tu cuenta. |
+![Tras iniciar el servidor, conecta un modelo, confirma las categorías y añade una instancia. Inicia el recopilador en el mismo equipo o en otro. Una vez conectado, añade suscripciones e inicia la primera recopilación.](assets/install.svg)
+
+Necesitas Node.js 24 y un intérprete de comandos POSIX. Puedes usar una suscripción a ChatGPT o la API oficial de OpenAI o DeepSeek. Las plataformas y los proveedores de modelos pueden cobrar por sus servicios. Antes de instalar, lee la sección «Datos y privacidad» y el [aviso de privacidad](PRIVACY.md).
+
+<details>
+<summary>Instrucciones de instalación para copiar en tu asistente de programación</summary>
+
+> Descarga el paquete oficial de Silk Reader desde la página Releases de https://github.com/guanyum/silkreader y verifica la suma SHA-256. Si no hay una versión oficial, detente y avísame. Conserva los datos existentes e inicia el servidor solo en local. Dame la dirección de configuración inicial y espera a que verifique el modelo, confirme las categorías, cree la instancia y descargue la configuración. Inicia el recopilador en el equipo que elija y ayúdame a comprobar la conexión de la instancia y el resultado de la primera recopilación. Yo introduciré las claves y los datos de autorización.
+
+</details>
+
+### Inicia el servidor
+
+Descarga [Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz) y compara la suma SHA-256 del archivo con la que figura en la [página de versiones](https://github.com/guanyum/silkreader/releases). El paquete incluye los tres recopiladores y las dependencias necesarias para ejecutarlos.
+
+En la carpeta de descargas, ejecuta estos comandos.
 
 ```sh
 tar -xzf silkreader-0.9.0.tar.gz
@@ -51,28 +66,106 @@ cd silkreader-0.9.0
 ./start.sh
 ```
 
-Abre la dirección local que aparece en la terminal. Sigue la [guía de instalación](INSTALL.md) para elegir los idiomas, conectar un modelo, confirmar categorías y conectar las instancias necesarias. Activa una fuente e inicia la primera recopilación. De forma predeterminada solo se permite el acceso local. La base de datos se guarda fuera de la carpeta del programa.
+Deja el terminal abierto. En el navegador del mismo equipo, abre la dirección que aparece en el terminal, por defecto `http://127.0.0.1:3000`. El asistente inicial no requiere iniciar sesión. No lo expongas directamente a Internet.
 
-En las tareas programadas, el recopilador de X busca por lotes los autores originales que faltan en las republicaciones. Si no se puede consultar un original, se guardan las demás publicaciones. Estas búsquedas pueden consumir cuota adicional de la API. Consulta la [solución de problemas](INSTALL.md#数据与故障排查).
+### Paso 1 · Conectar un modelo de IA
 
-## Idiomas de la interfaz y de las traducciones
+Selecciona por separado el idioma de la interfaz y el idioma de destino de las traducciones. Si usas una suscripción a ChatGPT, sigue los pasos de autorización y pega la URL de retorno completa. Si usas la API oficial de OpenAI o DeepSeek, introduce la clave API correspondiente. Pulsa «Verificar conexión».
 
-Elige ambos idiomas en el primer paso del asistente o en **Ajustes → Sistema**. Las dos opciones admiten inglés, chino simplificado, japonés, español, árabe, portugués, hindi, indonesio, vietnamita, tailandés, coreano, turco, persa, francés y alemán. Las instalaciones nuevas usan el idioma del navegador o el inglés si no es compatible. Las instalaciones existentes conservan las preferencias guardadas o, si no hay ninguna, el chino. Al cambiar el idioma de la interfaz, Silk te pregunta si también quieres cambiar el idioma de destino. Cambiar solo el destino deja la interfaz intacta.
+<img src="assets/setup.png" width="350" alt="Primer paso del asistente inicial de cuatro pasos para elegir los idiomas y el modelo de IA">
 
-Las traducciones existentes se conservan. Si vuelves a obtener un artículo u ocultas y vuelves a mostrar una traducción cuyo idioma difiere del destino actual, Silk te pregunta si quieres traducir el texto de nuevo. Si rechazas la propuesta, se conserva la versión anterior. Silk guarda una sola traducción por contenido y la sustituye cuando la nueva termina correctamente.
+### Paso 2 · Confirmar categorías de lectura
 
-## Funciones
+Puedes usar las categorías sugeridas o cambiarles el nombre, reordenarlas, añadirlas o eliminarlas. Por ejemplo, cambia «Inversión» por «Finanzas». Pulsa «Confirmar categorías».
 
-- **Personaliza la cronología.** Suscríbete a las cuentas que sigues en X, a listas o a autores. Filtra por estado de lectura, fecha, puntuación, categoría o tipo de contenido multimedia.
-- **Gestiona las suscripciones manuales.** Las páginas de autores, canales y programas solo muestran «Suscrito» si hay una suscripción manual activa. Al cancelarla en Silk, se conservan la sincronización de la cuenta y el contenido recopilado.
-- **Asigna categorías predeterminadas** a autores de X, canales de YouTube y programas de Xiaoyuzhou en los ajustes de suscripción. Silk registra los autores de X al guardar sus publicaciones. Pulsa «Suscribirse» para consultar sus novedades periódicamente.
-- **Ponte al día con vídeos y pódcasts.** Actualiza un canal de YouTube o un programa de Xiaoyuzhou o recupera contenido anterior. Los vídeos y episodios aparecen en la cronología. Elige todas las fechas para explorar el contenido por fecha de publicación original.
-- **Consulta el contexto.** Lee hilos, recupera publicaciones anteriores, traduce texto y pregunta a la IA.
-- **Recupera lecturas.** Busca publicaciones recopiladas, organiza los marcadores y revisa el resultado de cada tarea en el registro de recopilación.
-- **Comprueba la versión** en **Ajustes → Sistema**. Los paquetes de distribución también muestran el commit de compilación.
+### Paso 3 · Suscribirse a la primera fuente
 
-## Colaborar
+**Primero crea una instancia.** Pulsa «Añadir instancia», elige la plataforma y el equipo de instalación e introduce la dirección del servidor accesible desde el recopilador.
 
-Usa la rama `feature` o `feature/<nombre>` que indique el responsable del proyecto. [Compila desde el código fuente](INSTALL.md#从源码构建) y ejecuta las pruebas. Dirige tu pull request a esa rama e incluye los pasos de verificación. Deja que la herramienta de sincronización actualice `.silk/sync.json`. Tras validar la versión, el responsable la integra en `main` y crea la etiqueta de publicación.
+- **A · En el equipo del servidor.** Usa la dirección local que muestra el terminal.
+- **B · En otro dispositivo.** Configura primero un acceso HTTPS restringido al servidor mediante una red privada o una VPN. Introduce la dirección HTTPS accesible desde el equipo del recopilador. El recopilador de X también necesita compatibilidad con WebSocket seguro (WSS).
 
-Silk Reader se distribuye con la [licencia MIT](LICENSE). Consulta las licencias y atribuciones de los componentes incluidos en [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+<img src="assets/instance.png" width="350" alt="Creación de una instancia de YouTube con selección del equipo y dirección del servidor">
+
+Pulsa «Crear instancia y obtener configuración» → «Descargar configuración de la instancia». Cada instancia tiene su propio archivo. Conserva la dirección del servidor y el token y completa los datos de la plataforma elegida.
+
+| Plataforma | Antes de iniciar el recopilador |
+| --- | --- |
+| X | Conserva la configuración descargada. Autoriza el acceso cuando la instancia esté en línea. |
+| YouTube | Rellena `COLLECTOR_YOUTUBE_API_KEY`. Para sincronizar las suscripciones de la cuenta también necesitas [acceso de solo lectura](YOUTUBE.md). Instalar Python 3 ayuda a identificar los Shorts. |
+| Xiaoyuzhou | Puedes añadir pódcasts manualmente sin iniciar sesión. Para sincronizar las suscripciones por código QR, quita el `#` al principio de la línea `COLLECTOR_XYZ_CHROMIUM_PATH` e indica la ruta del ejecutable de Chrome o Chromium. |
+
+**A continuación, inicia el recopilador.** Sigue la opción A o B según el equipo elegido. Los ejemplos usan YouTube. Sustituye `silk-youtube-api-4.env` por el nombre del archivo descargado y elige la carpeta de tu plataforma.
+
+| Plataforma | A · Nombre del archivo en el mismo equipo | B · Carpeta en el equipo del recopilador |
+| --- | --- | --- |
+| X | `x-api.env` | `collector-x-api/` |
+| YouTube | `youtube-api.env` | `collector-youtube-api/` |
+| Xiaoyuzhou | `xyz.env` | `collector-xyz/` |
+
+#### A · En el equipo del servidor
+
+El lanzador lee un archivo de configuración local por plataforma. Abre otra terminal y usa el nombre de la columna A. Si definiste `SILK_DATA_DIR` al iniciar el servidor, asigna la misma ruta absoluta en esta terminal. Si aparece `EEXIST`, el archivo existente sigue intacto. Comprueba a qué instancia pertenece antes de continuar.
+
+```sh
+data="${SILK_DATA_DIR:-$HOME/.local/share/silkreader}"
+node -e '
+  const fs = require("node:fs")
+  const [source, target] = process.argv.slice(1)
+  const config = fs.readFileSync(source)
+  fs.mkdirSync(require("node:path").dirname(target), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(target, config, { flag: "wx", mode: 0o600 })
+' "$HOME/Downloads/silk-youtube-api-4.env" "$data/youtube-api.env"
+```
+
+Vuelve al terminal del servidor, pulsa Ctrl+C para detenerlo y ejecuta de nuevo `./start.sh`. El script inicia el servidor y los recopiladores configurados. Actualiza la página del asistente.
+
+#### B · En otro dispositivo
+
+Deja el servidor en marcha en el equipo original. En el equipo del recopilador, instala Node.js 24 y descomprime el paquete de la misma versión. Transfiere el archivo de configuración de forma segura y guárdalo en la carpeta de la columna B sin cambiarle el nombre. Si usas varias instancias de una misma plataforma, descomprime cada una en una carpeta distinta para mantener sus datos separados.
+
+En el equipo del recopilador, entra en la carpeta de Silk Reader que acabas de descomprimir y ejecuta estos comandos.
+
+```sh
+cd collector-youtube-api
+chmod 600 silk-youtube-api-4.env
+node --env-file=silk-youtube-api-4.env service.mjs
+```
+
+Deja abierto este terminal. En este equipo basta con ejecutar el recopilador elegido. No hace falta iniciar otro servidor.
+
+#### Añadir suscripciones cuando la instancia esté en línea
+
+Vuelve al paso 3 en el navegador y configura la plataforma.
+
+- **X** · Pulsa «Configurar aplicación de X», autoriza tu propia aplicación de X con OAuth 2.0 y elige las cuentas que sigues, una lista o un autor.
+- **YouTube** · Añade un canal y selecciona su categoría o usa las suscripciones de la cuenta autorizada.
+- **Xiaoyuzhou** · Añade un pódcast o escanea el código QR para sincronizar las suscripciones de la cuenta.
+
+Activa al menos una suscripción y pulsa «Confirmar fuentes».
+
+### Paso 4 · Iniciar primera recopilación
+
+Revisa el modelo, las categorías y las fuentes y pulsa «Iniciar primera recopilación». Cuando se haya comprobado correctamente al menos una suscripción, pulsa «Entrar en Silk». Puedes consultar el resultado en «Registro» aunque no haya novedades.
+
+<details>
+<summary>Opcional · Leer desde el móvil a distancia con Cloudflare Tunnel y Zero Trust</summary>
+
+Si solo lees en el equipo local, omite esta sección. Para el acceso remoto, **Access verifica tu identidad y Tunnel reenvía las solicitudes**. El navegador utiliza un dominio público. El servidor sigue escuchando únicamente en la dirección local, sin exponer el puerto 3000 a Internet.
+
+1. **Restringe primero el acceso.** En Cloudflare Zero Trust, abre «Access controls → Applications» y crea una [aplicación autoalojada](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Elige un subdominio dedicado gestionado por Cloudflare, por ejemplo `silk.example.com`. Deja la ruta vacía para proteger todo el sitio. Añade una política Allow que solo admita tu dirección de correo. Puedes iniciar sesión con un [código de un solo uso por correo](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/).
+2. **Conecta el equipo local.** En «Networking → Tunnels», [crea un túnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/) y sigue las indicaciones para ejecutar `cloudflared` en el equipo del servidor. En «Routes → Add route → Published application», dirige el mismo dominio a `http://127.0.0.1:3000` con el puerto que indica el script de inicio. Activa **Protect with Access** y selecciona la aplicación del paso anterior.
+3. **Comprueba quién puede acceder.** En una ventana privada del móvil, abre la página de inicio y `/api/version`. Ambas deben pedir autenticación o denegar el acceso si no has iniciado sesión. Inicia sesión con el correo autorizado y comprueba que puedes abrir la cronología. Si ves contenido sin identificarte, desactiva la ruta y revisa la política de Access.
+
+**Los recopiladores conservan su dirección de conexión.** Usa la dirección local en el mismo equipo o la dirección HTTPS privada en otro equipo. El token de instancia de Silk no sustituye al inicio de sesión en el navegador. Los recopiladores tampoco admiten [tokens de servicio de Access](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/). No abras el acceso a toda la ruta `/api/*` para resolverlo.
+
+</details>
+
+## Datos y privacidad
+
+- **¿Qué se guarda en local?** El equipo donde alojas Silk guarda las suscripciones, publicaciones, metadatos multimedia, estados de lectura, favoritos, traducciones y credenciales. El navegador guarda los filtros y las preferencias de reproducción. No compartas las claves, las URL de retorno de autorización ni la base de datos.
+- **¿Qué ocurre al activar el acceso remoto?** Con la configuración anterior, Cloudflare procesa los datos de inicio de sesión y las solicitudes que pasan por el túnel. Protege el token del túnel.
+- **¿Qué usos están permitidos?** Accede solo al contenido autorizado. Respeta los derechos de autor, los límites de acceso, la [política de X para desarrolladores](https://docs.x.com/developer-terms/policy) y las [condiciones de Xiaoyuzhou](https://post.xiaoyuzhoufm.com/podcast-agreement/). No uses contenido de X para entrenar modelos fundacionales. Silk utiliza los servicios de la API de YouTube. Al usar estas funciones, aceptas los [Términos del Servicio de YouTube](https://www.youtube.com/t/terms). Consulta la [Política de Privacidad de Google](https://policies.google.com/privacy).
+- **¿Cómo detengo la recopilación y elimino los datos?** Pausa la recopilación en «Ajustes → Fuentes» y revoca los permisos en [Google](https://myaccount.google.com/permissions), [X](https://x.com/settings/connected_apps) o la plataforma correspondiente. El historial se conserva hasta que lo elimines. Para borrar por completo una instancia personal, detén primero el servicio y elimina los datos, las credenciales, el almacenamiento del navegador y las copias de seguridad de esa instancia. Si otra persona aloja tu instancia, solicita la eliminación por privado.
+
+La [licencia MIT](LICENSE) solo se aplica al software. Consulta también los [avisos de licencias de terceros](THIRD_PARTY_NOTICES).

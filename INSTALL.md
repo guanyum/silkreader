@@ -24,18 +24,24 @@
 | YouTube · `youtube-api.env` | 填写 `COLLECTOR_YOUTUBE_API_KEY`，同步账号另按[授权手册](YOUTUBE.md)配置只读 OAuth | 添加频道或查看账号订阅 |
 | 小宇宙 · `xyz.env` | 手动订阅无需登录。扫码同步请去掉 `COLLECTOR_XYZ_CHROMIUM_PATH` 行开头的 `#`，填入本机浏览器可执行文件的绝对路径 | 添加节目，或在账号订阅下使用本人账号扫码 |
 
-例如，保存第一个 X API 实例的配置。请根据实际文件名、平台和编号调整，不要覆盖其他实例的配置。
+启动器默认每个平台读取一份同机配置。另开终端保存配置，若启动 Server 时设置了 `SILK_DATA_DIR`，在这里也要设为相同的绝对路径。下面以第一个 X API 实例为例，按实际文件名、平台和编号调整。出现 `EEXIST` 表示目标已存在，原文件已保留。请先核对所属实例。
 
 ```sh
-file="$HOME/Downloads/silk-x-api-4.env"
 data="${SILK_DATA_DIR:-$HOME/.local/share/silkreader}"
-mkdir -p "$data"
-install -m 600 "$file" "$data/x-api.env"
+node -e '
+  const fs = require("node:fs")
+  const [source, target] = process.argv.slice(1)
+  const config = fs.readFileSync(source)
+  fs.mkdirSync(require("node:path").dirname(target), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(target, config, { flag: "wx", mode: 0o600 })
+' "$HOME/Downloads/silk-x-api-4.env" "$data/x-api.env"
 ```
 
 **X 应用授权**。在自己的 X 开发者应用启用 OAuth 2.0 用户授权，登记页面显示的完整回调地址。同机默认端口下可用 `http://127.0.0.1:3000/oauth/x/callback`。所需权限为 `tweet.read users.read list.read offline.access`。填入 Client ID，公开客户端可留空 Client Secret，机密客户端需填写。保存后完成授权并确认绑定。
 
 **小宇宙浏览器**。macOS 的 Chrome 示例为 `COLLECTOR_XYZ_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`。浏览器本体不随包分发。请在有权使用网页会话和订阅数据的前提下连接。
+
+**异机安装**。先准备采集机可访问的受限 HTTPS 入口。X 还需要支持 WSS。按 [README](README.md) 安装步骤的 B 部分，在另一台设备上使用同版本发行包。每个实例单独运行，分别保存配置和状态。默认情况下，异机 X 在采集器工作目录的 `data/` 保存账号，YouTube 使用 `youtube.sqlite`，小宇宙使用下载配置中指定的 `./state/`。重启时回到原工作目录。备份时别漏掉采集机。
 
 ## 管理主动订阅
 
@@ -46,6 +52,12 @@ install -m 600 "$file" "$data/x-api.env"
 - 点「已订阅」可以确认取消选中实例的手动订阅。账号订阅与手动订阅可以同时存在，同一个实例只采集一份。取消手动订阅后，已有的账号订阅仍可继续采集。操作不会改动原平台上的关注关系。
 
 ## 数据与故障排查
+
+**启动时提示实例地址与当前 Server 不一致。** 先核对数据目录、实例和端口。若只是忘记了启动参数，用原来的端口重启，例如 `SERVER_PORT=3100 ./start.sh`。如果确认要更换端口，停止服务，保留原令牌，仅将这个 Server 对应的各份同机配置中的 `SILK_SERVER_URL` 更新为启动器提示的地址，再用新端口启动。环境变量方式也要同步修改。使用 X 时检查开发者应用登记的回调地址。仅从未连接过的实例能重新生成配置。
+
+若暂时无法确认配置归属，先将报错的 `.env` 移到安全位置，在启动终端取消对应的配置路径或令牌变量后重启，即可先使用其余服务。保留数据库、账号和采集状态目录，核对后再恢复配置。
+
+**小宇宙登录状态。** 同机状态根目录默认为数据目录下的 `xyz/`，可用 `COLLECTOR_XYZ_STATE_DIR` 指定。每份实例令牌有独立的会话文件。重启原实例时保留原令牌和状态目录。新建或重建的实例请重新扫码，手动订阅节目无需扫码。若原实例使用旧版登录文件，可按[备份与迁移说明](UPGRADE.md)处理。
 
 X 定时采集会按用户 ID 批量补查缺失的作者资料。单条原帖或作者仍不可用时，抓取记录显示原因，当前来源保留待补事件 ID。后续正常采集时每轮最多补查 20 条，四次等待时间依次至少为 15 分钟、1 小时、6 小时、24 小时。仍不可用时停止自动补查。暂停后重新启用来源会重置进度并清理旧的待补记录。
 
@@ -69,7 +81,7 @@ X 定时采集会按用户 ID 批量补查缺失的作者资料。单条原帖�
 | YouTube 连接文件 | 数据目录下的 `youtube-api.env` | `SILK_YOUTUBE_API_ENV_FILE` |
 | YouTube 采集记录 | 数据目录下的 `youtube-api/youtube.sqlite` | `SILK_YOUTUBE_DATA_DIR` 指定目录 |
 | 小宇宙连接文件 | 数据目录下的 `xyz.env` | `SILK_XYZ_ENV_FILE` |
-| 小宇宙登录状态 | 数据目录下的 `xyz/account.json` | `COLLECTOR_XYZ_STATE_DIR` 指定目录 |
+| 小宇宙登录状态 | 数据目录下的 `xyz/accounts/<实例令牌指纹>/account.json` | `COLLECTOR_XYZ_STATE_DIR` 指定状态根目录 |
 | ChatGPT 授权 | 数据目录下的 `chatgpt/session.json` | `SILK_CHATGPT_AUTH_FILE` |
 | 模型密钥 | `~/.config/silk-reader/model.key` | `SILK_MODEL_KEY_FILE` |
 

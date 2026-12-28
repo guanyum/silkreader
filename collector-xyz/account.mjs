@@ -1,18 +1,52 @@
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { link, lstat, mkdir, open, readFile, rename, rmdir, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 const accounts = 'https://accounts.xiaoyuzhoufm.com';
 const cookieNames = ['x-jike-access-token', 'x-jike-refresh-token'];
 const refreshUrl = 'https://web-api.xiaoyuzhoufm.com/app_auth_tokens.refresh';
 const tokenValue = (v) => typeof v === 'string' && !!v && v.length <= 16000 && !/[\s;\r\n]/.test(v);
-export function createAccount(directory, fetcher = fetch) {
-  const file = join(directory, 'account.json');
+const validSession = (data) => cookieNames.every((k) => tokenValue(data?.[k]));
+
+// A connected instance keeps its token across restarts and port changes.
+// A replacement receives a new token, even when the state directory is reused.
+export function accountFile(stateDir, token) {
+  if (typeof token !== 'string' || !token.trim()) throw Error('缺少采集令牌');
+  const instance = createHash('sha256').update('silk/collector-xyz/account/v1:').update(token).digest('hex');
+  return join(stateDir, 'accounts', instance, 'account.json');
+}
+
+// Offline opt-in only. An old account.json contains no proof of instance ownership.
+export async function importLegacyAccount(stateDir, token) {
+  const source = join(stateDir, 'account.json');
+  const file = accountFile(stateDir, token);
+  const lock = join(stateDir, '.import-legacy-account');
+  await mkdir(lock, { mode: 0o700 });
+  let linked = false;
+  try {
+    const info = await lstat(source);
+    if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o077) || !validSession(JSON.parse(await readFile(source, 'utf8'))))
+      throw Error('旧会话无效或文件权限错误');
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    // Unlike rename, link never replaces a newer login. Keep the lock on an
+    // interrupted move so a second instance cannot claim the same source.
+    await link(source, file);
+    linked = true;
+    await unlink(source);
+    linked = false;
+  } finally {
+    if (!linked) await rmdir(lock);
+  }
+}
+
+export function createAccount(stateDir, token, fetcher = fetch) {
+  const file = accountFile(stateDir, token);
+  const directory = dirname(file);
   let refreshFlight = null;
   async function read() {
     try {
       const data = JSON.parse(await readFile(file, 'utf8'));
-      return cookieNames.every((k) => tokenValue(data[k])) ? data : null;
+      return validSession(data) ? data : null;
     } catch (e) {
       if (e.code === 'ENOENT') return null;
       throw e;
@@ -32,7 +66,7 @@ export function createAccount(directory, fetcher = fetch) {
     return write;
   }
   async function writeSession(data) {
-    if (!cookieNames.every((k) => tokenValue(data[k]))) throw Error('incomplete session');
+    if (!validSession(data)) throw Error('incomplete session');
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const temp = join(directory, 'session-' + randomUUID());
     const fd = await open(temp, 'wx', 0o600);
@@ -125,7 +159,7 @@ export function createAccount(directory, fetcher = fetch) {
         const data = Object.fromEntries(
           cookies.filter((c) => cookieNames.includes(c.name)).map((c) => [c.name, c.value]),
         );
-        if (cookieNames.every((k) => tokenValue(data[k]))) {
+        if (validSession(data)) {
           await save(data);
           await publish('success');
           return true;
