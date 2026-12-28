@@ -6,7 +6,7 @@
 
 يتيح لك Silk Reader استضافة قارئ المحتوى على جهازك. اشترك في منشورات كتّاب على X وقنوات YouTube وبرامج البودكاست على Xiaoyuzhou، وسيتحقق Silk من تحديثاتها دوريًا.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ شاهد العرض بالإنجليزية · دقيقتان](assets/demo.en.mp4)
 

@@ -6,7 +6,7 @@
 
 Silk Reader는 직접 설치하고 운영하는 리더입니다. X 작성자, YouTube 채널, 샤오위저우 팟캐스트를 구독하면 Silk가 정기적으로 새 콘텐츠를 확인합니다.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ 영어 데모 보기 · 2분](assets/demo.en.mp4)
 

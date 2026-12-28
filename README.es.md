@@ -6,7 +6,7 @@
 
 Silk Reader es un lector que puedes alojar en tu propio equipo. Suscríbete a cuentas de X, canales de YouTube y pódcasts de Xiaoyuzhou. Silk comprueba periódicamente si hay novedades.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ Ver la demostración en inglés · 2 min](assets/demo.en.mp4)
 

@@ -6,7 +6,7 @@
 
 Silk Reader คือแอปอ่านข่าวและเนื้อหาที่คุณติดตั้งและดูแลเองได้ เมื่อติดตามผู้เขียนบน X ช่อง YouTube หรือรายการใน Xiaoyuzhou แล้ว Silk จะตรวจหาเนื้อหาใหม่เป็นระยะ
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ ดูวิดีโอแนะนำภาษาอังกฤษ · 2 นาที](assets/demo.en.mp4)
 

@@ -6,7 +6,7 @@
 
 Silk Reader 是一款自托管阅读器。订阅 X 作者、YouTube 频道和小宇宙节目后，Silk 会定时检查更新。
 
-<video src="assets/demo.zh-CN.mp4" poster="assets/poster.zh-CN.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/634be8d6-6d21-4dd6-8144-0afe34953f09
 
 [▶ 观看中文演示 · 2 分钟](assets/demo.zh-CN.mp4)
 

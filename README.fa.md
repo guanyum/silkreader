@@ -6,7 +6,7 @@
 
 با Silk Reader می‌توانید روی سرور خودتان مطالب را دنبال کنید. در پست‌های نویسندگان X، کانال‌های YouTube و پادکست‌های Xiaoyuzhou مشترک شوید تا Silk به‌طور منظم آن‌ها را برای یافتن محتوای تازه بررسی کند.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ تماشای ویدیوی معرفی به انگلیسی · ۲ دقیقه](assets/demo.en.mp4)
 

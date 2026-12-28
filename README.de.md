@@ -6,7 +6,7 @@
 
 Silk Reader ist eine Lese-App, die du selbst hostest. Abonniere Accounts auf X, YouTube-Kanäle und Podcasts auf Xiaoyuzhou. Silk prüft regelmäßig, ob es Neues gibt.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ Demo auf Englisch ansehen · 2 Min.](assets/demo.en.mp4)
 

@@ -6,7 +6,7 @@
 
 Silk Reader adalah aplikasi baca yang Anda jalankan di server sendiri. Ikuti penulis di X, kanal YouTube, dan siniar Xiaoyuzhou. Silk memeriksa pembaruan secara berkala dan menampilkannya dalam satu linimasa.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ Tonton demo dalam bahasa Inggris · 2 menit](assets/demo.en.mp4)
 

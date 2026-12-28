@@ -6,7 +6,7 @@
 
 Silk Reader is a self-hosted reader that brings X posts, YouTube videos and Xiaoyuzhou podcasts into one timeline. Follow authors, channels and shows, and Silk checks for updates on a schedule.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ Watch the demo · 2 min](assets/demo.en.mp4)
 

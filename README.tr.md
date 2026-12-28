@@ -6,7 +6,7 @@
 
 Silk Reader, kendi sunucunuzda çalıştırabileceğiniz bir içerik okuyucusudur. X yazarlarına, YouTube kanallarına ve Xiaoyuzhou podcast’lerine abone olun. Silk yeni içerikleri düzenli olarak kontrol eder.
 
-<video src="assets/demo.en.mp4" poster="assets/poster.en.png" width="100%" controls playsinline preload="none"></video>
+https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 [▶ İngilizce tanıtım videosunu izleyin · 2 dk.](assets/demo.en.mp4)
 
