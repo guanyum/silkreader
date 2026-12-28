@@ -56,13 +56,13 @@ Necesitas Node.js 24 y un intérprete de comandos POSIX. Puedes usar una suscrip
 
 ### Inicia el servidor
 
-Descarga [Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz) y compara la suma SHA-256 del archivo con la que figura en la [página de versiones](https://github.com/guanyum/silkreader/releases). El paquete incluye los tres recopiladores y las dependencias necesarias para ejecutarlos.
+Descarga [Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) y compara la suma SHA-256 del archivo con la que figura en la [página de versiones](https://github.com/guanyum/silkreader/releases). El paquete incluye los tres recopiladores y las dependencias necesarias para ejecutarlos.
 
 En la carpeta de descargas, ejecuta estos comandos.
 
 ```sh
-tar -xzf silkreader-0.9.0.tar.gz
-cd silkreader-0.9.0
+tar -xzf silkreader-0.9.1.tar.gz
+cd silkreader-0.9.1
 ./start.sh
 ```
 

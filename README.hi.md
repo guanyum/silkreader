@@ -56,13 +56,13 @@ https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 ### पहले सर्वर चलाएँ
 
-[Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz) डाउनलोड करें। फ़ाइल का SHA-256 [रिलीज़ पेज](https://github.com/guanyum/silkreader/releases) पर दिए गए मान से मिलाएँ। पैकेज में तीनों कलेक्टर और उन्हें चलाने के लिए ज़रूरी डिपेंडेंसी शामिल हैं।
+[Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) डाउनलोड करें। फ़ाइल का SHA-256 [रिलीज़ पेज](https://github.com/guanyum/silkreader/releases) पर दिए गए मान से मिलाएँ। पैकेज में तीनों कलेक्टर और उन्हें चलाने के लिए ज़रूरी डिपेंडेंसी शामिल हैं।
 
 डाउनलोड फ़ोल्डर में ये कमांड चलाएँ।
 
 ```sh
-tar -xzf silkreader-0.9.0.tar.gz
-cd silkreader-0.9.0
+tar -xzf silkreader-0.9.1.tar.gz
+cd silkreader-0.9.1
 ./start.sh
 ```
 

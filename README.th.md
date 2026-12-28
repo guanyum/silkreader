@@ -56,13 +56,13 @@ https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 ### เริ่ม Server ก่อน
 
-ดาวน์โหลด [Silk Reader v0.9.0 · silkreader-0.9.0.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.0/silkreader-0.9.0.tar.gz) แล้วเปรียบเทียบค่า SHA-256 กับค่าที่ประกาศใน[หน้ารุ่นเผยแพร่](https://github.com/guanyum/silkreader/releases) แพ็กเกจมีตัวเก็บข้อมูลทั้งสามตัวและส่วนประกอบที่จำเป็นสำหรับการทำงานอยู่แล้ว
+ดาวน์โหลด [Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) แล้วเปรียบเทียบค่า SHA-256 กับค่าที่ประกาศใน[หน้ารุ่นเผยแพร่](https://github.com/guanyum/silkreader/releases) แพ็กเกจมีตัวเก็บข้อมูลทั้งสามตัวและส่วนประกอบที่จำเป็นสำหรับการทำงานอยู่แล้ว
 
 รันคำสั่งต่อไปนี้ในโฟลเดอร์ดาวน์โหลด
 
 ```sh
-tar -xzf silkreader-0.9.0.tar.gz
-cd silkreader-0.9.0
+tar -xzf silkreader-0.9.1.tar.gz
+cd silkreader-0.9.1
 ./start.sh
 ```
 

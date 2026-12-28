@@ -1,4 +1,6 @@
 {
-  "version": "0.9.0",
-  "upgradeFrom": []
+  "version": "0.9.1",
+  "upgradeFrom": [
+    "0.9.0"
+  ]
 }
