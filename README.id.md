@@ -56,13 +56,13 @@ Siapkan Node.js 24 dan shell POSIX. Gunakan langganan ChatGPT, API resmi OpenAI,
 
 ### Jalankan Silk Server
 
-Unduh [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz). Cocokkan nilai SHA-256 berkas dengan nilai di [halaman Releases](https://github.com/guanyum/silkreader/releases). Paket ini sudah mencakup ketiga pengumpul dan dependensi untuk menjalankannya.
+Unduh [Silk Reader v0.9.3 · silkreader-0.9.3.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.3/silkreader-0.9.3.tar.gz). Cocokkan nilai SHA-256 berkas dengan nilai di [halaman Releases](https://github.com/guanyum/silkreader/releases). Paket ini sudah mencakup ketiga pengumpul dan dependensi untuk menjalankannya.
 
 Jalankan perintah berikut di direktori unduhan.
 
 ```sh
-tar -xzf silkreader-0.9.2.tar.gz
-cd silkreader-0.9.2
+tar -xzf silkreader-0.9.3.tar.gz
+cd silkreader-0.9.3
 ./start.sh
 ```
 

@@ -56,13 +56,13 @@ https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 ### شغّل الخادم أولًا
 
-نزّل [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) وقارن قيمة SHA-256 للملف بالقيمة المنشورة في [صفحة الإصدارات](https://github.com/guanyum/silkreader/releases). تتضمن الحزمة الجوامع الثلاثة وكل ما يلزم لتشغيلها.
+نزّل [Silk Reader v0.9.3 · silkreader-0.9.3.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.3/silkreader-0.9.3.tar.gz) وقارن قيمة SHA-256 للملف بالقيمة المنشورة في [صفحة الإصدارات](https://github.com/guanyum/silkreader/releases). تتضمن الحزمة الجوامع الثلاثة وكل ما يلزم لتشغيلها.
 
 نفّذ الأوامر التالية في مجلد التنزيل.
 
 ```sh
-tar -xzf silkreader-0.9.2.tar.gz
-cd silkreader-0.9.2
+tar -xzf silkreader-0.9.3.tar.gz
+cd silkreader-0.9.3
 ./start.sh
 ```
 

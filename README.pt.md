@@ -56,13 +56,13 @@ Você precisa do Node.js 24 e de um shell POSIX. Pode usar uma assinatura do Cha
 
 ### Inicie o servidor
 
-Baixe [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) e compare o hash SHA-256 do arquivo com o da [página de versões](https://github.com/guanyum/silkreader/releases). O pacote inclui os três coletores e as dependências necessárias para executá-los.
+Baixe [Silk Reader v0.9.3 · silkreader-0.9.3.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.3/silkreader-0.9.3.tar.gz) e compare o hash SHA-256 do arquivo com o da [página de versões](https://github.com/guanyum/silkreader/releases). O pacote inclui os três coletores e as dependências necessárias para executá-los.
 
 Na pasta de downloads, execute os comandos abaixo.
 
 ```sh
-tar -xzf silkreader-0.9.2.tar.gz
-cd silkreader-0.9.2
+tar -xzf silkreader-0.9.3.tar.gz
+cd silkreader-0.9.3
 ./start.sh
 ```
 
