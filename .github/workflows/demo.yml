@@ -1,0 +1,79 @@
+name: Publish static demo
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: silkreader-demo-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'guanyum/silkreader' && github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --prefix server
+      - run: npm run build:demo --prefix server
+      - name: Exercise the production bundle in Chrome
+        run: |
+          npm install --prefix server/demo --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          chrome=$(command -v google-chrome || command -v google-chrome-stable)
+          CHROME_PATH="$chrome" node server/demo/smoke.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-demo
+          path: server/demo/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: demo-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.nvmrc
+            /server/demo/wrangler.jsonc
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: static-demo
+          path: server/demo/dist/
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund wrangler@4.158.0
+      - name: Check the artifact and skip superseded revisions
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s server/demo/dist/index.html
+          test -s server/demo/dist/_headers
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$head_sha" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish static files
+        if: steps.check.outputs.current == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: '"$RUNNER_TEMP/tools/node_modules/.bin/wrangler" deploy --config server/demo/wrangler.jsonc'

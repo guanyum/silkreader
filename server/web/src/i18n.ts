@@ -37,19 +37,23 @@ export function t(key: string, args?: Record<string, string | number>): string {
 }
 
 export async function activateLanguages(pair: LanguageSettings, persist = false) {
-  const lang = pair.interfaceLanguage
-  const next = lang === settings.interfaceLanguage ? messages : lang === 'zh' ? {} :
-    (await import(`./locales/${lang}.json`, { with: { type: 'json' } })).default as Messages
-  if (persist) {
+  return applyLanguages(pair, persist ? async () => {
     const res = await fetch('/api/onboarding', {
       method: 'PATCH', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(pair), signal: AbortSignal.timeout(12000),
     })
     const response = await res.json()
     if (!res.ok) throw Error(response.error || '无法保存语言设置')
-    if (!isLanguageSettings(response) || response.interfaceLanguage !== lang ||
+    if (!isLanguageSettings(response) || response.interfaceLanguage !== pair.interfaceLanguage ||
         response.translationLanguage !== pair.translationLanguage) throw Error('无法保存语言设置')
-  }
+  } : undefined)
+}
+
+export async function applyLanguages(pair: LanguageSettings, beforeApply?: () => Promise<void>) {
+  const lang = pair.interfaceLanguage
+  const next = lang === settings.interfaceLanguage ? messages : lang === 'zh' ? {} :
+    (await import(`./locales/${lang}.json`, { with: { type: 'json' } })).default as Messages
+  if (beforeApply) await beforeApply()
   settings = pair
   messages = next
   if (typeof document !== 'undefined') {

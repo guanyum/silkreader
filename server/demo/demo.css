@@ -1,0 +1,30 @@
+@import '../web/src/index.css';
+@source '../web/src';
+@source './*.tsx';
+
+.demo-nav {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-size: .875rem;
+  color: var(--muted-foreground);
+}
+.demo-nav[aria-current="page"] { color: var(--primary); }
+.demo-nav svg { width: 1.2rem; height: 1.2rem; flex-shrink: 0; }
+.demo-count { margin-inline-start: auto; background: var(--primary); color: white; border-radius: 1rem; padding: 0 .5rem; font-size: .75rem; }
+@media (width >= 48rem) {
+  .demo-nav { width: 100%; border-radius: .75rem; padding: .625rem .75rem; }
+  .demo-nav[aria-current="page"], .demo-nav:hover { color: var(--foreground); background: var(--sidebar-accent); }
+  .demo-nav[aria-current="page"] svg { color: var(--primary); }
+}
+@media (width < 48rem) {
+  .demo-nav { flex: 1; flex-direction: column; gap: 3px; font-size: .75rem; padding: .35rem .25rem; }
+  .demo-count { display: none; }
+}
+[data-demo-post] .bg-category-muted { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-demo-post] .post-card-actions button { display: inline-flex; justify-content: center; align-items: center; }
+[data-demo-post] .post-list-actions { --post-action-gap: 2px; }
+@media (width < 23rem), (48rem <= width < 63rem) {
+  [data-demo-post] .post-list-actions { --post-action-slot: 26px; --post-action-gap: 0px; }
+  [data-demo-post] .post-list-actions > button:last-child { display: none; }
+}

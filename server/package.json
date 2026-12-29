@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "build:demo": "tsc --noEmit -p demo && vite build --config demo/vite.config.ts && node --test demo/verify.test.mjs",
     "build": "vite build && node build-server.mjs && tsc --noEmit",
     "start": "tsx src/server.ts",
     "test": "node --experimental-strip-types --test test/*.test.mjs"

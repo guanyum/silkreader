@@ -13,8 +13,10 @@ const minimumTop = 72;
 const legacyBottomMargin = 76;
 type FilterPosition = number | { gap: number };
 
-function loadPosition(): FilterPosition {
-  const value = window.localStorage.getItem(storageTopKey);
+type FilterStorage = Pick<Storage, 'getItem' | 'setItem'> | null;
+
+function loadPosition(storage: FilterStorage): FilterPosition {
+  const value = storage?.getItem(storageTopKey);
   if (value?.startsWith('bottom:')) {
     const gap = Number(value.slice(7));
     if (Number.isFinite(gap) && gap >= 0) return { gap };
@@ -53,10 +55,10 @@ export function categoryAccent(category: string) {
 
 type CategoryFilterSide = 'left' | 'right';
 
-export function MobileCategoryFilter({ side = 'left', categories, percentages, value, onCategoryChange }: { side?: CategoryFilterSide; categories: string[]; percentages?: Record<string, string>; value: string; onCategoryChange: (value: string) => void }) {
-  const [open, setOpen] = useState(() => window.localStorage.getItem(storageOpenKey) === '1');
-  const [pinned, setPinned] = useState(() => window.localStorage.getItem(storagePinnedKey) === '1');
-  const [position, setPosition] = useState(loadPosition);
+export function MobileCategoryFilter({ side = 'left', storage = window.localStorage, categories, percentages, value, onCategoryChange }: { side?: CategoryFilterSide; storage?: FilterStorage; categories: string[]; percentages?: Record<string, string>; value: string; onCategoryChange: (value: string) => void }) {
+  const [open, setOpen] = useState(() => storage?.getItem(storageOpenKey) === '1');
+  const [pinned, setPinned] = useState(() => storage?.getItem(storagePinnedKey) === '1');
+  const [position, setPosition] = useState(() => loadPosition(storage));
   const [preview, setPreview] = useState<number | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
       if (firstMobileLayout && handleHeight > 0) {
         firstMobileLayout = false;
         const oldStop = height - Math.max(legacyBottomMargin, navHeight) - handleHeight;
-        if (window.localStorage.getItem(storageTopKey) === String(Math.round(oldStop))) {
+        if (storage?.getItem(storageTopKey) === String(Math.round(oldStop))) {
           setPosition({ gap: Math.max(0, legacyBottomMargin - navHeight) });
         }
       }
@@ -105,7 +107,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, []);
+  }, [storage]);
 
   // Keep both elements in place during the reveal animation. Fitting the menu
   // above the navigation must never overwrite the user's drag position.
@@ -146,7 +148,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
       const followNav = gap === 0 || (!open && gap <= bounds.handleHeight);
       const next = followNav ? { gap } : Math.round(topRef.current);
       setPosition(next);
-      window.localStorage.setItem(storageTopKey, typeof next === 'number' ? String(next) : 'bottom:' + next.gap);
+      storage?.setItem(storageTopKey, typeof next === 'number' ? String(next) : 'bottom:' + next.gap);
     }
     setPreview(null);
   };
@@ -159,8 +161,8 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
     setPanelOffsetX(0);
     setPanelDragging(false);
     setOpen(next);
-    window.localStorage.setItem(storageOpenKey, next ? '1' : '0');
-  }, []);
+    storage?.setItem(storageOpenKey, next ? '1' : '0');
+  }, [storage]);
 
   useEffect(() => {
     // A right drawer opens only from its handle. Leave left swipes on
@@ -285,7 +287,7 @@ export function MobileCategoryFilter({ side = 'left', categories, percentages, v
   const togglePin = () => {
     const next = !pinned;
     setPinned(next);
-    window.localStorage.setItem(storagePinnedKey, next ? '1' : '0');
+    storage?.setItem(storagePinnedKey, next ? '1' : '0');
   };
 
   const selectCategory = (item: string, fromKeyboard: boolean) => {
