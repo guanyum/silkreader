@@ -56,13 +56,13 @@ Node.js 24 と POSIX 互換シェルを用意してください。モデルに�
 
 ### まず Server を起動する
 
-[Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) をダウンロードし、[リリースページ](https://github.com/guanyum/silkreader/releases)に掲載された SHA-256 と照合します。パッケージには 3 種類のコレクターと実行に必要な依存関係が含まれています。
+[Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) をダウンロードし、[リリースページ](https://github.com/guanyum/silkreader/releases)に掲載された SHA-256 と照合します。パッケージには 3 種類のコレクターと実行に必要な依存関係が含まれています。
 
 ダウンロード先のディレクトリで次のコマンドを実行します。
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

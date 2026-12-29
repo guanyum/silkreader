@@ -56,13 +56,13 @@ You’ll need Node.js 24 and a POSIX shell. Choose a ChatGPT subscription, the O
 
 ### Start Silk Server
 
-Download [Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz). Check its SHA-256 checksum against the value on the [Releases page](https://github.com/guanyum/silkreader/releases). The package includes all three collectors and their runtime dependencies.
+Download [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz). Check its SHA-256 checksum against the value on the [Releases page](https://github.com/guanyum/silkreader/releases). The package includes all three collectors and their runtime dependencies.
 
 Run these commands in your downloads directory.
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

@@ -98,19 +98,23 @@ test('missing primary records, unavailable origin and no authorization must not 
     { status: 429, retryAt: 3000000 },
   )
 })
-test('only explicit recent search uses recency, preserves syntax and first-hit order, and flags incomplete results', async () => {
+test('explicit recent search uses relevancy on every page, preserves syntax and first-hit order, and flags incomplete results', async () => {
   const q = '("AI" OR ML) lang:zh'
   const x = api(async (u) => {
     assert.equal(u.pathname, '/2/tweets/search/recent')
     assert.equal(u.searchParams.get('query'), q)
-    assert.equal(u.searchParams.get('sort_order'), 'recency')
-    if (u.searchParams.has('next_token')) return batch([post('2'), post('1')], { errors: [{}] })
-    return batch([post('3'), post('2')], { meta: { next_token: 'more' } })
+    assert.equal(u.searchParams.get('sort_order'), 'relevancy')
+    assert.equal(u.searchParams.get('max_results'), '30')
+    if (u.searchParams.has('next_token')) {
+      assert.equal(u.searchParams.get('next_token'), 'more')
+      return batch([post('3'), post('2')], { errors: [{}] })
+    }
+    return batch([post('1'), post('3')], { meta: { next_token: 'more' } })
   })
   const { results, partial } = await x.search(q)
   assert.deepEqual(
     results.map((x) => x.xPostId),
-    ['3', '2', '1'],
+    ['1', '3', '2'],
   )
   assert.equal(partial, true)
 })

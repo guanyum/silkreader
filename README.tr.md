@@ -56,13 +56,13 @@ Node.js 24 ve POSIX uyumlu bir komut kabuğu gerekir. ChatGPT aboneliğinizi ya 
 
 ### Önce sunucuyu başlatın
 
-[Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) paketini indirin. Dosyanın SHA-256 değerini [sürümler sayfasında](https://github.com/guanyum/silkreader/releases) yayımlanan değerle karşılaştırın. Paket, üç toplayıcıyı ve çalışma zamanı bağımlılıklarını içerir.
+[Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) paketini indirin. Dosyanın SHA-256 değerini [sürümler sayfasında](https://github.com/guanyum/silkreader/releases) yayımlanan değerle karşılaştırın. Paket, üç toplayıcıyı ve çalışma zamanı bağımlılıklarını içerir.
 
 İndirme dizininde şu komutları çalıştırın.
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

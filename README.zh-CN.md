@@ -56,13 +56,13 @@ https://github.com/user-attachments/assets/634be8d6-6d21-4dd6-8144-0afe34953f09
 
 ### 先启动 Server
 
-下载 [Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz)，按 [Release 页面](https://github.com/guanyum/silkreader/releases)公布的 SHA-256 核对文件。发行包已包含三个采集器和运行依赖。
+下载 [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz)，按 [Release 页面](https://github.com/guanyum/silkreader/releases)公布的 SHA-256 核对文件。发行包已包含三个采集器和运行依赖。
 
 在下载目录运行以下命令。
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

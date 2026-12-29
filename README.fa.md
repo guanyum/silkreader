@@ -56,13 +56,13 @@ https://github.com/user-attachments/assets/b0d1e97e-9509-4661-8b03-1f695f581b32
 
 ### ابتدا سرور را اجرا کنید
 
-بستهٔ [Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) را دانلود کنید و مقدار SHA-256 فایل را با مقدار درج‌شده در [صفحهٔ انتشارها](https://github.com/guanyum/silkreader/releases) تطبیق دهید. هر سه گردآورنده و وابستگی‌های لازم برای اجرای آن‌ها در بسته قرار دارند.
+بستهٔ [Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) را دانلود کنید و مقدار SHA-256 فایل را با مقدار درج‌شده در [صفحهٔ انتشارها](https://github.com/guanyum/silkreader/releases) تطبیق دهید. هر سه گردآورنده و وابستگی‌های لازم برای اجرای آن‌ها در بسته قرار دارند.
 
 دستورهای زیر را در پوشهٔ دانلود اجرا کنید.
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

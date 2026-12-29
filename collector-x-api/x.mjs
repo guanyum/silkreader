@@ -194,7 +194,7 @@ export function client(accessToken, transport = fetch) {
       try {
         json = await get('tweets/search/recent', {
           query,
-          sort_order: 'recency',
+          sort_order: 'relevancy',
           max_results: '30',
           ...(next ? { next_token: next } : {}),
         })

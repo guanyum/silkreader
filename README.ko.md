@@ -56,13 +56,13 @@ Node.js 24와 POSIX 호환 셸을 준비하세요. 모델은 ChatGPT 구독, Ope
 
 ### 먼저 Server 실행하기
 
-[Silk Reader v0.9.1 · silkreader-0.9.1.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.1/silkreader-0.9.1.tar.gz) 파일을 다운로드하고 [릴리스 페이지](https://github.com/guanyum/silkreader/releases)에 게시된 SHA-256과 대조합니다. 배포 패키지에는 수집기 3개와 실행에 필요한 의존성이 포함되어 있습니다.
+[Silk Reader v0.9.2 · silkreader-0.9.2.tar.gz](https://github.com/guanyum/silkreader/releases/download/v0.9.2/silkreader-0.9.2.tar.gz) 파일을 다운로드하고 [릴리스 페이지](https://github.com/guanyum/silkreader/releases)에 게시된 SHA-256과 대조합니다. 배포 패키지에는 수집기 3개와 실행에 필요한 의존성이 포함되어 있습니다.
 
 다운로드 디렉터리에서 다음 명령을 실행합니다.
 
 ```sh
-tar -xzf silkreader-0.9.1.tar.gz
-cd silkreader-0.9.1
+tar -xzf silkreader-0.9.2.tar.gz
+cd silkreader-0.9.2
 ./start.sh
 ```
 

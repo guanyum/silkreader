@@ -7,6 +7,7 @@ import './keyword-search.css'
 
 export type SearchScope = 'local' | 'external'
 type SearchState = {
+  fromHistory?: boolean
   query: string
   status: 'idle' | 'loading' | 'processing' | 'succeeded' | 'failed'
   id?: string
@@ -99,6 +100,7 @@ export function useXKeywordSearch(enabled: boolean) {
           if (!active()) return
           failures = 0
           setState({
+            fromHistory: !!existingId,
             query: job.query,
             id: job.id,
             status: job.status === 'running' ? 'loading' : job.status,
@@ -167,7 +169,7 @@ export function KeywordSearchBar({
         : current?.kind === 'youtube-api'
           ? t('搜索 YouTube 视频')
           : current?.kind === 'x-api'
-            ? t('近 7 天 · 最新')
+            ? t('近 7 天 · 相关性')
             : t('搜索 X 帖子')
   const id = draft
     .trim()
@@ -263,7 +265,7 @@ export function XSearchResults({ state, retry }: { state: SearchState; retry: ()
     state.collectorKind === 'youtube-api' ? 'YouTube' : state.collectorKind?.startsWith('x-') ? 'X' : ''
   const metadata = [
     state.collectorInstance && state.collectorInstance + (state.collectorDeletedAt ? t('（已删除）') : ''),
-    state.collectorKind === 'x-api' && t('近 7 天 · 最新'),
+    state.collectorKind === 'x-api' && !state.fromHistory && t('近 7 天 · 相关性'),
     state.partial ? t('仅返回部分结果') : '',
   ].filter(Boolean).join(' · ')
   return (
