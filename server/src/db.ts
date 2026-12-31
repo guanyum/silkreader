@@ -6,6 +6,7 @@ import { prepareRecommendationMigration } from './recommendation-migration.js';
 import { installReaderContentState } from './reader-content-state.js';
 import { initTopicSchema } from './topic-compaction.js';
 import { instrumentDatabase } from './perf-diagnostics.js';
+import { installSearchIndex } from './reader-search-index.js';
 import { readerSearchIndexSql } from './search-timeline.js';
 import { pendingTranslationIndexSql } from './collector-pending.js';
 import {prepareReadOnlyReaderTrees} from './reader-tree-index.js';
@@ -416,6 +417,7 @@ initTopicSchema(db,{freshDatabase});
 initializeEmptyTimeline(db);
 installReaderContentState(db);
 finishStartupBackfill(db,copyLegacyTranslation);
+installSearchIndex(db);
 
 }
 

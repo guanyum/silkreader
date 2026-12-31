@@ -5,10 +5,10 @@ import { searchTimeline } from './search-timeline.ts';
 
 export type SearchRequest = Parameters<typeof searchTimeline>[1] & {
   orderBy: string;
-  categories?: { sql: string; values: (number | string)[] };
+  categories?: { sql: string; values: (number | string | null)[] };
 };
 
-// Keep the expensive literal scan, its counts and the matching page on one
+// Keep index readiness, matching IDs and their post payloads on one
 // read snapshot. Importing db.ts here would also run startup migrations.
 function readPage(db: DatabaseSync, input: SearchRequest) {
   const start = performance.now();

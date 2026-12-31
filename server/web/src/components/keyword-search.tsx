@@ -1,8 +1,13 @@
+import { shortKeyword } from '../../../shared/reader-search.ts'
 import { t } from '../i18n.ts';
 import type { Collector } from './collector-instances'
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { readerJson } from '@/lib/reader-json'
+import { SourceAvatar } from './source-avatar'
+import { XPlatformIcon } from './x-platform-icon'
+import { YouTubePlatformIcon } from './youtube-platform-icon'
+import { XiaoyuzhouPlatformIcon } from './xiaoyuzhou-platform-icon'
 import './keyword-search.css'
 
 export type SearchScope = 'local' | 'external'
@@ -133,7 +138,45 @@ export function useXKeywordSearch(enabled: boolean) {
   return { state, start, reset }
 }
 
+export type SearchAuthor = {
+  id: number
+  platform: 'x' | 'youtube' | 'xyz'
+  name: string
+  identifier: string | null
+  avatarUrl: string | null
+}
+
+function AuthorPlatform({ platform }: Pick<SearchAuthor, 'platform'>) {
+  const Icon = platform === 'x' ? XPlatformIcon : platform === 'youtube' ? YouTubePlatformIcon : XiaoyuzhouPlatformIcon
+  return <span className="shrink-0"><Icon className="size-4" />
+    <span className="sr-only">{platform === 'x' ? 'X' : platform === 'youtube' ? 'YouTube' : t('小宇宙')}</span>
+  </span>
+}
+
+function useAuthorSuggestions(term: string) {
+  const [result, setResult] = useState<{ term: string; authors: SearchAuthor[] }>()
+  useEffect(() => {
+    if (!term) { setResult(undefined); return }
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const { authors } = await readerJson<{ authors: SearchAuthor[] }>(
+          '/api/search-authors?q=' + encodeURIComponent(term), controller.signal, 5000,
+        )
+        if (!controller.signal.aborted && Array.isArray(authors)) setResult({ term, authors })
+      } catch {
+        // Suggestions are optional. Submitting the original keyword must still work.
+        if (!controller.signal.aborted) setResult(undefined)
+      }
+    }, 200)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [term])
+  return term && result?.term === term ? result.authors : []
+}
+
 type BarProps = {
+  author: SearchAuthor | null
+  onAuthor: (value: SearchAuthor | null) => void
   openPostId: (id: string) => void
   chosen?: number
   instances: Collector[]
@@ -147,6 +190,8 @@ type BarProps = {
   onClose: () => void
 }
 export function KeywordSearchBar({
+  author,
+  onAuthor,
   openPostId,
   chosen,
   instances,
@@ -161,7 +206,7 @@ export function KeywordSearchBar({
 }: BarProps) {
   const labels = { 'x-api': t('X API · 最近 7 天'), 'youtube-api': 'YouTube' }
   const current = scope === 'external' ? instances.find((row) => row.id === chosen) : undefined
-  const hint =
+  const hint = author ? t('搜索正文或译文') :
     scope === 'favorites'
       ? t('搜索已收藏的帖子')
       : scope === 'local'
@@ -176,22 +221,57 @@ export function KeywordSearchBar({
     .match(
       /^(?:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:\w+|i\/web)\/status\/)?([1-9]\d{0,24})(?:[/?#].*)?$/i,
     )?.[1]
+  const listId = useId()
+  const [suggest, setSuggest] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [index, setIndex] = useState(-1)
+  const local = scope !== 'external'
+  const tooShort = local && shortKeyword(draft)
+  const showMinimum = tooShort && !composing
+  const term = local && suggest && !author && !composing && !/^https?:\/\//i.test(draft.trim()) &&
+    !(scope === 'local' && id && id.length >= 15) ? draft.trim() : ''
+  const options = useAuthorSuggestions(term)
+  const active = options[index]
+  function dismiss() {
+    setSuggest(false)
+    setIndex(-1)
+  }
+  function select(value: SearchAuthor | null) {
+    onAuthor(value)
+    input.current?.focus({ preventScroll: true })
+    dismiss()
+  }
   return (
-    <div className="w-full min-w-0">
+    <div className="relative w-full min-w-0">
       <form
         className="keyword-search"
         role="search"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!busy) onSubmit()
+          dismiss()
+          if (!busy && !tooShort) onSubmit()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            onClose()
+          if (composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            if (e.key === 'Enter') e.preventDefault()
+            return
           }
-          if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229))
+          if (e.key === 'Escape') {
             e.preventDefault()
+            if (options.length) dismiss()
+            else onClose()
+          }
+          if (!options.length || e.target !== input.current) return
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const next = e.key === 'ArrowDown' ? (index + 1) % options.length :
+              index <= 0 ? options.length - 1 : index - 1
+            setIndex(next)
+            document.getElementById(listId + next)?.scrollIntoView({ block: 'nearest' })
+          } else if (e.key === 'Enter' && active) {
+            e.preventDefault()
+            select(active)
+          }
         }}
       >
         {scope !== 'favorites' && (
@@ -234,12 +314,22 @@ export function KeywordSearchBar({
           value={draft}
           placeholder={hint}
           aria-label={t('搜索关键词')}
-          onChange={(e) => onDraft(e.target.value)}
+          aria-describedby={showMinimum ? listId + '-minimum' : undefined}
+          role={local ? 'combobox' : undefined}
+          aria-autocomplete={local ? 'list' : undefined}
+          aria-expanded={local ? !!options.length : undefined}
+          aria-controls={options.length ? listId : undefined}
+          aria-activedescendant={active ? listId + index : undefined}
+          onFocus={() => setSuggest(true)}
+          onBlur={dismiss}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onChange={(e) => { setSuggest(true); setIndex(-1); onDraft(e.target.value) }}
         />
         <button
           className="keyword-submit"
           type="submit"
-          disabled={busy || (scope === 'external' && (!draft.trim() || !current?.available))}
+          disabled={busy || tooShort || (scope === 'external' && (!draft.trim() || !current?.available))}
         >
           {t('搜索')}
         </button>
@@ -247,7 +337,36 @@ export function KeywordSearchBar({
           <X size={17} />
         </button>
       </form>
-      {scope !== 'favorites' && id && current?.kind !== 'youtube-api' && (
+      {showMinimum && (
+        <p id={listId + '-minimum'} role="status" className="px-2 pt-1 text-xs text-muted-foreground">
+          {t('关键词至少需要 3 个字符')}
+        </p>
+      )}
+      {local && author && (
+        <button type="button" className="keyword-author-chip" aria-label={t('移除作者筛选') + ' ' + author.name}
+          onMouseDown={e => e.preventDefault()} onClick={() => select(null)}>
+          <AuthorPlatform platform={author.platform} />
+          <bdi className="truncate">{author.platform === 'x' && author.identifier || author.name}</bdi>
+          <X className="size-4 shrink-0" />
+        </button>
+      )}
+      {options.length > 0 && (
+        <div id={listId} role="listbox" aria-label={t('搜索作者')} className="keyword-authors">
+          {options.map((row, i) => (
+            <button type="button" key={row.id} role="option" id={listId + i} aria-selected={index === i}
+              tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => select(row)}>
+              <SourceAvatar name={row.name} url={row.avatarUrl} />
+              <span className="min-w-0 flex-1 text-start">
+                <bdi className="block truncate font-medium">{row.name}</bdi>
+                {row.identifier && row.identifier !== row.name &&
+                  <bdi className="block truncate text-xs text-muted-foreground">{row.identifier}</bdi>}
+              </span>
+              <AuthorPlatform platform={row.platform} />
+            </button>
+          ))}
+        </div>
+      )}
+      {!author && !options.length && scope !== 'favorites' && id && current?.kind !== 'youtube-api' && (
         <button
           type="button"
           className="block py-2 text-left text-sm font-medium text-primary"

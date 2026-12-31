@@ -17,7 +17,7 @@ await build({
     emptyOutDir: false,
     target: 'node22',
     rollupOptions: {
-      input: { server: 'src/server.ts', 'run-metrics-worker': 'src/run-metrics-worker.ts', 'timeline-migrate': 'src/timeline-migrate.ts', 'timeline-summary-worker': 'src/timeline-summary-worker.ts', 'reader-search-worker': 'src/reader-search-worker.ts' },
+      input: { server: 'src/server.ts', 'run-metrics-worker': 'src/run-metrics-worker.ts', 'timeline-migrate': 'src/timeline-migrate.ts', 'timeline-summary-worker': 'src/timeline-summary-worker.ts', 'reader-search-worker': 'src/reader-search-worker.ts', 'reader-search-backfill': 'src/reader-search-backfill.ts' },
       output: {
         format: 'esm',
         entryFileNames: '[name].mjs',

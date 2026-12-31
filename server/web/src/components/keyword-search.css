@@ -5,3 +5,9 @@
 .keyword-submit::before{content:"";position:absolute;inset:2px 0;background:var(--primary);border-radius:9px;z-index:-1}
 .keyword-submit:disabled{opacity:.55}
 .keyword-cancel{width:32px;color:var(--muted-foreground)}
+[data-list-filter-header]:has(.keyword-authors){overflow:visible}
+.keyword-authors{position:absolute;inset-inline:4px;top:calc(100% + 4px);z-index:2;max-height:min(45dvh,340px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px;background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:0 8px 28px rgb(0 0 0/.14)}
+.keyword-authors button,.keyword-author-chip{display:flex;align-items:center;gap:10px;font-size:14px}
+.keyword-authors button{width:100%;padding:7px 10px;border-radius:12px}
+.keyword-authors button:is(:hover,[aria-selected=true]){background:var(--muted)}
+.keyword-author-chip{margin:4px 4px 0;max-width:calc(100% - 8px);min-height:34px;padding:4px 10px;gap:6px;color:var(--primary);background:color-mix(in srgb,var(--primary) 10%,var(--card));border-radius:999px;font-weight:500}

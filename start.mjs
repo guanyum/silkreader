@@ -114,7 +114,7 @@ async function preflight() {
   try {
     // Server dependencies are bundled by Vite. Its static imports are also
     // linked by Node before the module opens SQLite.
-    for (const name of ['server', 'reader-search-worker', 'run-metrics-worker', 'timeline-summary-worker', 'chatgpt-auth']) {
+    for (const name of ['server', 'reader-search-worker', 'reader-search-backfill', 'run-metrics-worker', 'timeline-summary-worker', 'chatgpt-auth']) {
       accessSync(join(dist, name + '.mjs'), constants.R_OK)
     }
     accessSync(join(dist, 'web/index.html'), constants.R_OK)

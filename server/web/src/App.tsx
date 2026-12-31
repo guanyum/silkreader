@@ -1,3 +1,4 @@
+import { shortKeyword } from '../../shared/reader-search.ts';
 import {matchesPlatform,xProfileUrl} from '@/lib/author-actions'
 import {AuthorHistory} from '@/components/author-history'
 import {useSelectCollector,useCollectors,AuthorSubscription} from '@/components/collector-instances'
@@ -39,7 +40,7 @@ import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { FavoriteButton, FavoriteKindFilter } from '@/components/favorite-button';
 import { matchesFavorite, type FavoriteKind, type FavoriteFilter } from '@/lib/favorite-state';
-import { KeywordSearchBar, XSearchResults, useXKeywordSearch, type SearchScope } from '@/components/keyword-search';
+import { KeywordSearchBar, XSearchResults, useXKeywordSearch, type SearchAuthor, type SearchScope } from '@/components/keyword-search';
 import { ReaderNotice } from '@/components/reader-notice';
 import { SourceCategorySelect } from '@/components/source-category-select';
 import { PostCategoryBadge } from '@/components/post-category-badge';
@@ -1330,16 +1331,26 @@ export default function Home() {
   const [aggregates, setAggregates] = useState<AggregatePost[]>([]);
   const [entryOrder,setEntryOrder]=useState<TimelineEntryRef[]>([]);
   const [membersByKey, setMembersByKey] = useState<Record<string, AggregateMembersState>>({});
-  const [onlyUnread, setOnlyUnread] = useState(initialTimelineFilters.onlyUnread);
+  const [searchScope,setSearchScope] = useState<SearchScope>('local');
+  const [searchDraft, setSearchDraft] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchAuthor, setSearchAuthor] = useState<SearchAuthor | null>(null);
+  // Only a submitted keyword or a selected author suspends the list filters.
+  // Keep the saved preferences intact until both search criteria are cleared.
+  const searchingPosts = searchScope === 'local' && Boolean(searchAuthor || searchQuery.trim());
+  const [listOnlyUnread, setOnlyUnread] = useState(initialTimelineFilters.onlyUnread);
+  const onlyUnread = !searchingPosts && listOnlyUnread;
   const onlyUnreadRef = useRef(onlyUnread);
-  const [favoriteFilter, setFavoriteFilter] = useState<FavoriteFilter>('all');
+  const [listFavoriteFilter, setFavoriteFilter] = useState<FavoriteFilter>('all');
+  const favoriteFilter = searchingPosts ? 'all' : listFavoriteFilter;
   const [onlyFavorites, setOnlyFavorites] = useState(false);
 
   const [aggregateSort, setAggregateSort] = useState<AggregateSort>(readAggregateSort);
   const [collapsedAggregateKeys, setCollapsedAggregateKeys] = useState<Set<string>>(() => new Set());
   const [accordionOpenKey, setAccordionOpenKey] = useState<string | null>(null);
   const [aggregateReadConfirmation, setAggregateReadConfirmation] = useState<AggregateReadConfirmation | null>(null);
-  const [category, setCategory] = useState(initialTimelineMode.category);
+  const [listCategory, setCategory] = useState(initialTimelineMode.category);
+  const category = searchingPosts ? '全部' : listCategory;
   const [qualityRange, setQualityRange] = useState<[number,number]>([initialTimelineFilters.qualityMin,initialTimelineFilters.qualityMax]);
   const [timelineContentFilters,setTimelineContentFilters]=useState<ReaderContentFilter>(()=>initialTimelineMode.contentFilters??{});
   const [favoriteContentFilters,setFavoriteContentFilters]=useState<ReaderContentFilter>({});
@@ -1384,9 +1395,6 @@ export default function Home() {
   const searchInstances=collectors.filter(c=>c.enabled&&(c.kind!=='x-api'||c.accountId)&&c.capabilities.includes('keyword_search'))
   const xUnavailable=configuredX.length===1?configuredX[0].reason:''
   const [searchInstance,setSearchInstance]=useState<number>()
-  const [searchScope,setSearchScope] = useState<SearchScope>('local');
-  const [searchDraft, setSearchDraft] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [selected, setSelected] = useState<Post | null>(null);
   const visibleReader = useRef<ReturnType<typeof observeVisibleReads> | null>(null);
   function scrollReaderWindow(options:ScrollToOptions){window.scrollTo(options);}
@@ -1590,7 +1598,7 @@ export default function Home() {
   },[categoryStats]);
   const visiblePosts = useMemo(() => authorFilter || xSearchVisible ? posts : posts.filter((post) => compact.inTopic ? post.unread || autoReadRetained.has(post.id) : (!onlyUnread || post.unread || autoReadRetained.has(post.id)) && (!onlyFavorites || matchesFavorite(post,favoriteFilter)) && (category === '全部' || post.category === category || categoryEdits.has(post.id))), [posts, onlyUnread, onlyFavorites, favoriteFilter, category, categoryEdits, autoReadRetained, authorFilter,xSearchVisible,compact.inTopic]);
   const visibleAggregates = useMemo(() => aggregates.filter((group) => !(onlyUnread||compact.inTopic) || group.entryUnread || autoReadRetained.has(`agg:${group.xPostId}`)), [aggregates, onlyUnread, autoReadRetained, compact.inTopic]);
-  const showingAggregates = compact.inTopic || (!xSearchVisible && !searchQuery.trim() && !onlyFavorites && !authorFilter && !compact.blocked);
+  const showingAggregates = compact.inTopic || (!xSearchVisible && !searchingPosts && !onlyFavorites && !authorFilter && !compact.blocked);
   const retainedCategoryCount = !showingAggregates && !authorFilter && !xSearchVisible && category !== '全部' && categoryEdits.size
     ? visiblePosts.filter(post => categoryEdits.has(post.id) && categoryEdits.get(post.id)?.label !== category).length : 0;
   const visibleTimelineEntries=useMemo<TimelineDisplayEntry[]>(()=>{
@@ -1772,8 +1780,8 @@ export default function Home() {
     return()=>document.removeEventListener('pointerdown',closeOnOutsidePointer,true);
   },[qualityPanelOpen]);
   useEffect(() => {
-    persistModeFilters(onlyFavorites,rememberListFilters(onlyFavorites?favoriteModeFilters.current:timelineModeFilters.current, category, currentListSnapshot()));
-  }, [onlyUnread, onlyFavorites, category, qualityRange, dateRange]);
+    persistModeFilters(onlyFavorites,rememberListFilters(onlyFavorites?favoriteModeFilters.current:timelineModeFilters.current, listCategory, currentListSnapshot()));
+  }, [listOnlyUnread, onlyFavorites, listCategory, qualityRange, dateRange]);
   useEffect(() => {
     try { window.localStorage.setItem(aggregateSortStorageKey, aggregateSort); } catch {}
   }, [aggregateSort]);
@@ -2030,7 +2038,7 @@ export default function Home() {
   }
 
   function currentListSnapshot(): ListFilterSnapshot {
-    return {onlyUnread,qualityMin:qualityRange[0],qualityMax:qualityRange[1],dateRange};
+    return {onlyUnread:listOnlyUnread,qualityMin:qualityRange[0],qualityMax:qualityRange[1],dateRange};
   }
 
   function persistModeFilters(nextOnlyFavorites: boolean, state: ModeFilterState) {
@@ -2057,7 +2065,7 @@ export default function Home() {
     if(!keepProgress){if(categorySwitch)compact.normal();else compact.reset();}
     const currentState=onlyFavorites?favoriteModeFilters.current:timelineModeFilters.current;
     const nextState=nextOnlyFavorites?(onlyFavorites?currentState:favoriteModeFilters.current):(!onlyFavorites?currentState:timelineModeFilters.current);
-    const switched=switchModeList(currentState, category, currentListSnapshot(), nextState, nextCategory);
+    const switched=switchModeList(currentState, listCategory, currentListSnapshot(), nextState, nextCategory);
     persistModeFilters(onlyFavorites, switched.currentState);
     persistModeFilters(nextOnlyFavorites, switched.nextState);
     applyListFilters(nextOnlyFavorites, switched.nextState.category, switched.filters);
@@ -2069,7 +2077,7 @@ export default function Home() {
   }
 
   function closeKeywordSearch() {
-    keywordSearch.reset();setSearchInstance(undefined);setSearchScope('local');setSearchOpen(false);setSearchDraft('');setSearchQuery('');
+    keywordSearch.reset();setSearchInstance(undefined);setSearchScope('local');setSearchOpen(false);setSearchDraft('');setSearchQuery('');setSearchAuthor(null);
   }
 
   function showAll() {
@@ -2485,7 +2493,25 @@ export default function Home() {
     if (from === 'settings' && view === 'timeline') void loadReaderPreferences();
   }, [view, loadReaderPreferences]);
 
-  const timelineQuery = useMemo(() => { const query=new URLSearchParams(contentQuery);query.set('limit',String(pageSize));if(onlyUnread)query.set('unread','1');if(onlyFavorites){query.set('favorite','1');if(favoriteFilter!=='all')query.set('favoriteKind',favoriteFilter);}if(dateRange!=='all')query.set('dateRange',dateRange);if(qualityRange[0]!==0||qualityRange[1]!==10){query.set('qualityMin',String(qualityRange[0]));query.set('qualityMax',String(qualityRange[1]));}if(category!=='全部')query.set('category',category);if(searchQuery)query.set('q',searchQuery);return query.toString(); }, [contentQuery,onlyUnread,onlyFavorites,favoriteFilter,dateRange,qualityRange,category,searchQuery]);
+  const timelineQuery = useMemo(() => {
+    const query = new URLSearchParams(searchingPosts ? '' : contentQuery);
+    query.set('limit', String(pageSize));
+    if (onlyFavorites) query.set('favorite', '1');
+    if (searchingPosts) {
+      if (searchAuthor) query.set('subscriptionId', String(searchAuthor.id));
+      if (searchQuery) query.set('q', searchQuery);
+    } else {
+      if (onlyUnread) query.set('unread', '1');
+      if (onlyFavorites && favoriteFilter !== 'all') query.set('favoriteKind', favoriteFilter);
+      if (dateRange !== 'all') query.set('dateRange', dateRange);
+      if (qualityRange[0] !== 0 || qualityRange[1] !== 10) {
+        query.set('qualityMin', String(qualityRange[0]));
+        query.set('qualityMax', String(qualityRange[1]));
+      }
+      if (category !== '全部') query.set('category', category);
+    }
+    return query.toString();
+  }, [contentQuery, onlyUnread, onlyFavorites, favoriteFilter, dateRange, qualityRange, category, searchingPosts, searchQuery, searchAuthor]);
   const aggregateQuery = useMemo(() => { const query=new URLSearchParams(onlyFavorites?'':contentQuery);query.set('limit',String(pageSize));query.set('sort',aggregateSort);if(onlyUnread)query.set('unread','1');if(dateRange!=='all')query.set('dateRange',dateRange);if(qualityRange[0]!==0||qualityRange[1]!==10){query.set('qualityMin',String(qualityRange[0]));query.set('qualityMax',String(qualityRange[1]));}if(category!=='全部')query.set('category',category);if(searchQuery)query.set('q',searchQuery);return query.toString(); }, [contentQuery,onlyFavorites,aggregateSort,onlyUnread,dateRange,qualityRange,category,searchQuery]);
   aggregateQueryRef.current=aggregateQuery;
   const postQuery = useMemo(() => authorFilter ? new URLSearchParams({limit:String(pageSize),author:authorFilter,...(authorId ? {userId:authorId} : {})}).toString() : timelineQuery, [authorFilter,authorId,timelineQuery]);
@@ -2496,9 +2522,8 @@ export default function Home() {
   const diagnostics = useMemo(() => view === 'timeline' && readDebugMode().enabled
     ? new ReadDiagnostics() : undefined, [view, loadedListIdentity]);
   const currentListIdentity=`${listPath}?${listQuery}#${refreshVersion}`;
-  // The query includes both handle and stable id. A refresh changes only
-  // the version suffix, so it can keep the current author's cards on screen.
-  const authorListReady = !authorFilter || loadedListIdentity.startsWith(`${listPath}?${listQuery}#`);
+  // Keep cards during refresh, but never show another query's results while loading.
+  const authorListReady = (!authorFilter && !searchingPosts) || loadedListIdentity.startsWith(`${listPath}?${listQuery}#`);
   const toolbarTaps = useMemo(() => toolbarTopGesture(scrollToListTop), [currentListIdentity, view]);
   // The phase triggers a new request, but the loaded cards belong to the same search job.
   const xResultPageReady=Boolean(xRun&&loadedListIdentity.startsWith(`${listPath}?`));
@@ -2547,6 +2572,7 @@ export default function Home() {
     if(previous===null||previous===identity||view!=='timeline'||authorFilter||compact.blocked||xSearchVisible||skipNextTimelineFetch.current)return;
     startPullRefresh();
   },[listPath,listQuery,view,authorFilter,compact.blocked,xSearchVisible,startPullRefresh,finishPullRefresh]);
+  const keywordResults = !authorFilter && searchingPosts && Boolean(searchQuery.trim());
   const feedProgressData=useMemo(()=>{
     const ready=loadedListIdentity===currentListIdentity;
     const keys=showingAggregates?entryOrder.map(entry=>entry.key):posts.map(post=>post.xPostId);
@@ -2554,9 +2580,10 @@ export default function Home() {
     // confirmed actions. Add them back only while capturing the first count.
     const completedKeys=authorFilter?[]:[...posts.filter(post=>onlyUnread&&!post.unread||onlyFavorites&&!matchesFavorite(post,favoriteFilter)).map(post=>post.xPostId),
       ...(showingAggregates&&onlyUnread?aggregates.filter(group=>!group.entryUnread).map(group=>group.xPostId):[])];
-    return {identity:currentListIdentity,keys,completedKeys,total:ready&&(!showingAggregates||timelineSummaryStatus==='ready')?postTotal:null,
+    return {identity:currentListIdentity,keys,completedKeys,total:ready&&(!showingAggregates||timelineSummaryStatus==='ready')
+      ? (keywordResults ? (nextCursor ? null : posts.length) : postTotal) : null,
       ready,hasMore:!!nextCursor,loading:loadingPosts,error:!!postsError};
-  },[currentListIdentity,loadedListIdentity,showingAggregates,entryOrder,posts,aggregates,authorFilter,onlyUnread,onlyFavorites,favoriteFilter,timelineSummaryStatus,postTotal,nextCursor,loadingPosts,postsError]);
+  },[currentListIdentity,loadedListIdentity,showingAggregates,entryOrder,posts,aggregates,authorFilter,onlyUnread,onlyFavorites,favoriteFilter,timelineSummaryStatus,postTotal,nextCursor,loadingPosts,postsError,keywordResults]);
   beforeTopicNavigate.current=()=>{
     if(!compact.inTopic||loadedListIdentity!==currentListIdentity||postsError||(!postsRef.current.length&&!aggregatesRef.current.length))return;
     const toolbarBottom=document.querySelector<HTMLElement>('[data-timeline-toolbar]')?.getBoundingClientRect().bottom??0;
@@ -2620,10 +2647,10 @@ export default function Home() {
   useEffect(()=>{
     if(!compact.inTopic&&compact.mode!=='directory'&&!compactProgressView)return;
     // Topic membership responses omit global category stats; keep the ordinary sidebar usable.
-    const controller=new AbortController(),query=new URLSearchParams(!searchQuery.trim()?aggregateQuery:timelineQuery);query.set('limit','1');
-    fetch(`${!searchQuery.trim()?'/api/timeline-entries':'/api/posts'}?${query}`,{signal:controller.signal}).then(async response=>{if(!response.ok)throw new Error();return await response.json() as {categoryStats?:unknown};}).then(data=>{if(!controller.signal.aborted&&Array.isArray(data.categoryStats))setCategoryStats(parseCategoryStats(data.categoryStats));}).catch(()=>undefined);
+    const controller=new AbortController(),query=new URLSearchParams(searchingPosts?timelineQuery:aggregateQuery);query.set('limit','1');
+    fetch(`${searchingPosts?'/api/posts':'/api/timeline-entries'}?${query}`,{signal:controller.signal}).then(async response=>{if(!response.ok)throw new Error();return await response.json() as {categoryStats?:unknown};}).then(data=>{if(!controller.signal.aborted&&Array.isArray(data.categoryStats))setCategoryStats(parseCategoryStats(data.categoryStats));}).catch(()=>undefined);
     return()=>controller.abort();
-  },[compact.inTopic,compact.mode,compactProgressView,searchQuery,aggregateQuery,timelineQuery]);
+  },[compact.inTopic,compact.mode,compactProgressView,searchingPosts,aggregateQuery,timelineQuery]);
 
   useEffect(()=>{
     if(!qualityPanelOpen||authorFilter)return;
@@ -2760,7 +2787,7 @@ export default function Home() {
       const loadIdentity=`${listPath}?${listQuery}#${refreshVersion}`;
       if(!xSearchVisible&&unreadNoticeEnabled&&compact.mode==='normal'&&lastNotifiedListLoad.current!==loadIdentity){
         lastNotifiedListLoad.current=loadIdentity;
-        if(!showingAggregates)setRefreshNotice({unreadTotal:nextUnreadTotal,time:new Intl.DateTimeFormat(locale(),{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
+        if(!showingAggregates&&Number.isInteger(data.unreadTotal))setRefreshNotice({unreadTotal:nextUnreadTotal,time:new Intl.DateTimeFormat(locale(),{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())});
       }
     }).catch((error)=>{
       if(controller.signal.aborted||requestGeneration!==listRequestGeneration.current||(error as Error).name==='AbortError')return;
@@ -2794,7 +2821,7 @@ export default function Home() {
   },[showingAggregates,timelineSummaryRequest,currentListIdentity,listQuery,timelineSummaryRetry]);
 
   useEffect(()=>{
-    if(compact.inTopic||!pendingListStatsRefresh.current||pendingActions.size||authorFilter||view!=='timeline'||compact.blocked)return;
+    if(keywordResults||compact.inTopic||!pendingListStatsRefresh.current||pendingActions.size||authorFilter||view!=='timeline'||compact.blocked)return;
     const controller=new AbortController(),query=new URLSearchParams(listQuery);query.set('limit','1');query.delete('cursor');if(showingAggregates)query.set('summaryOnly','1');
     if(showingAggregates&&timelineSummaryRequest?.identity===currentListIdentity){query.set('summaryContext',timelineSummaryRequest.token);query.set('summaryRefresh','1');}
     const identity=currentListIdentity,href=window.location.href,generation=listRequestGeneration.current,revision=readerMutationRevision.current;
@@ -2834,7 +2861,7 @@ export default function Home() {
       pendingListStatsRefresh.current=false;if(showingAggregates)setTimelineSummaryStatus('ready');
     }).catch(()=>{if(current())setReaderActionError(t('列表统计刷新失败，请下拉刷新重试。'));});
     return()=>controller.abort();
-  },[listStatsRefreshVersion,pendingActions,authorFilter,currentListIdentity,listPath,listQuery,view,compact.blocked,selected?.xPostId,detailPage,timelineSummaryRequest]);
+  },[listStatsRefreshVersion,pendingActions,keywordResults,authorFilter,currentListIdentity,listPath,listQuery,view,compact.blocked,selected?.xPostId,detailPage,timelineSummaryRequest]);
 
   const loadMore=useCallback(async()=>{
     if(!nextCursor||loadingPosts||compact.blocked||postsRefreshRequired)return;const identity=`${listPath}?${listQuery}`;const requestIdentity=currentListIdentity;const requestGeneration=listRequestGeneration.current;const requestRevision=readerMutationRevision.current;setLoadingPosts(true);setPostsError('');
@@ -4170,10 +4197,12 @@ export default function Home() {
             <button className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === 'runs' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`} onClick={() => navigate('runs')}><History className="size-[18px]" />{t('抓取记录')}</button>
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
+          {!searchingPosts && <>
           <div className="mt-8 px-3 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{t('分类')}</div>
           <div className="mt-3 space-y-0.5">
             {categories.slice(1).map((item) => <button key={item} onClick={() => showCategory(item)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${view === 'timeline' && category === item ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryAccent(item) }} /><span className="min-w-0 flex-1 truncate">{categoryLabel(item)}</span>{categoryPercentages[item]!==undefined&&<span className="text-xs tabular-nums text-muted-foreground">{categoryPercentages[item]}</span>}</button>)}
           </div>
+          </>}
           </div>
           <button onClick={openSettings} className={`mt-2 flex shrink-0 items-center gap-7 rounded-xl px-3 py-2.5 text-sm transition ${view === 'settings' ? 'bg-sidebar-accent font-medium' : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'}`}><SettingsIcon count={pendingChannels}/>{t('设置')}</button>
         </aside>
@@ -4190,7 +4219,7 @@ export default function Home() {
           }} onTranslationReplacesOriginalChange={(enabled)=>{readerPreferenceRevision.current++;setTranslationReplacesOriginal(enabled);if(enabled)setShowTranslations(true);}} onActionRetryCountChange={(count)=>{readerPreferenceRevision.current++;setActionRetryCount(count);}} onAutoReadChange={handleAutoReadChange}
             onXVideoQualityChange={value=>{readerPreferenceRevision.current++;setXVideoQuality(value);}}
             onMiniPlayerSideChange={side=>{readerPreferenceRevision.current++;setMiniPlayerSide(side);}}
-            onMobileCategoryFilterSideChange={side=>{readerPreferenceRevision.current++;setMobileCategoryFilterSide(side);}} onFixedToolbarChange={setFixedToolbar} /> : view === 'runs' ? <CrawlRunsPanel onOpenSearch={(id,query)=>{showTimeline();setSearchInstance(undefined);setSearchScope('external');setSearchOpen(true);setSearchDraft(query);void keywordSearch.start(query,id);scrollToListTop();}} /> : <>
+            onMobileCategoryFilterSideChange={side=>{readerPreferenceRevision.current++;setMobileCategoryFilterSide(side);}} onFixedToolbarChange={setFixedToolbar} /> : view === 'runs' ? <CrawlRunsPanel onOpenSearch={(id,query)=>{showTimeline();setSearchAuthor(null);setSearchInstance(undefined);setSearchScope('external');setSearchOpen(true);setSearchDraft(query);void keywordSearch.start(query,id);scrollToListTop();}} /> : <>
           <div ref={authorSwipeSurface} className="relative">
           {(!compact.blocked||compact.mode==='directory'||compactProgressView||compact.recommendationPending)&&<>
           <div data-timeline-toolbar data-toolbar-hidden={!fixedToolbar&&toolbarHidden&&!readerNoticeError&&!xSearchVisible?'true':'false'}
@@ -4223,9 +4252,18 @@ export default function Home() {
           </header> : topicView&&compact.job ? <TopicFilterToolbar filter={compact.job.filter} accent={categoryAccent(compact.job.filter.category||'全部')} onBack={compact.selectedTopic?compact.back:compact.normal} inTopic={!!compact.selectedTopic} recommendedOnly={compact.recommendedOnly} onRecommendedChange={compact.setRecommendedOnly}/> : <header data-list-filter-header className={listFilterHeaderClass} data-toolbar-blank>
             {searchOpen ? <KeywordSearchBar openPostId={xPostId=>{searchInput.current?.blur();void navigateToReference({xPostId,author:t('原推'),handle:'',text:'',contentTruncated:false,links:[],mediaUrls:[]})}} instances={searchInstances} chosen={searchInstance??keywordSearch.state.collectorInstanceId} scope={activeSearchScope} draft={searchDraft} input={searchInput}
               busy={externalSearchEnabled && keywordSearch.state.status==='loading' && keywordSearch.state.query===searchDraft.trim()}
-              onDraft={setSearchDraft} onClose={closeKeywordSearch} onScope={(scope,id)=>{
+              author={searchAuthor} onAuthor={value=>{
+                setSearchAuthor(value);
+                if(value)setSearchDraft('');
+                setSearchQuery(value || shortKeyword(searchDraft) ? '' : searchDraft.trim());
+                scrollToListTop();
+              }}
+              onDraft={value=>{
+                setSearchDraft(value);
+                if(!externalSearchEnabled && !value.trim()) setSearchQuery('');
+              }} onClose={closeKeywordSearch} onScope={(scope,id)=>{
                 if(scope===searchScope&&id===searchInstance)return;
-                setSearchInstance(id);
+                setSearchAuthor(null);setSearchInstance(id);
                 keywordSearch.reset();setSearchScope(scope);
               }} onSubmit={()=>{
                 if(externalSearchEnabled){
@@ -4285,11 +4323,11 @@ export default function Home() {
               </div>
             </div>}
           </header>}
-          {onlyFavorites&&!authorFilter&&!xSearchVisible&&<FavoriteKindFilter value={favoriteFilter} onChange={setFavoriteFilter}/>}
+          {onlyFavorites&&!authorFilter&&!xSearchVisible&&!searchingPosts&&<FavoriteKindFilter value={favoriteFilter} onChange={setFavoriteFilter}/>}
           {!xSearchVisible&&!compact.inTopic&&!compact.blocked&&<ListScrollProgress accent={categoryAccent(category)} feed={feedProgressData} feedState={feedProgressState.current}/>}
           {!xSearchVisible&&view === 'timeline'&&!selected&&!imageViewer&&<ReaderNotice unit={(showingAggregates&&!compact.inTopic)?t('项'):t('条')} error={readerNoticeError} unread={refreshNotice} onDismiss={dismissReaderNotice}/>}
           </div>
-          {!authorFilter&&!xSearchVisible&&<MobileCategoryFilter side={mobileCategoryFilterSide} categories={categories} percentages={categoryPercentages} value={category} onCategoryChange={showMobileCategory} />}
+          {!authorFilter&&!xSearchVisible&&!searchingPosts&&<MobileCategoryFilter side={mobileCategoryFilterSide} categories={categories} percentages={categoryPercentages} value={category} onCategoryChange={showMobileCategory} />}
           </>}
           <div ref={pullSurface} data-reader-list-surface className="relative">
           {(!compact.blocked||compact.mode==='directory'||compactProgressView)&&<div className="pointer-events-none absolute inset-x-0 top-0 grid h-12 -translate-y-full place-items-center text-sm text-muted-foreground" aria-live="polite">
@@ -4494,10 +4532,11 @@ export default function Home() {
                 <h2 className="text-lg font-semibold">{t('Server 已就绪')}</h2>
                 <p className="text-sm text-muted-foreground">{t('到设置里添加第一个采集器。')}</p>
                 <Button onClick={openSettings} className="mt-3 w-full">{t('前往设置')}</Button>
-              </div> : <div className="grid min-h-80 place-items-center px-6 text-center"><div>{searchQuery?<Search className="mx-auto size-8 text-muted-foreground" />:<Check className="mx-auto size-8 text-primary" />}<h2 className="mt-4 font-semibold">{compact.inTopic&&compact.recommendedOnly?(compact.selectedTopic?.unassessedUnreadCount?t('本主题暂无推荐，部分帖子尚未评估'):t('本主题暂无推荐帖子')):searchQuery?t('没有找到匹配内容'):manualYouTube?(authorBlocked?t('频道已暂停，恢复后可补抓视频'):t('还没有视频，点击右上角刷新按钮补抓')):authorFilter?t('暂时没有该作者的帖子'):t('这里已经看完了')}</h2>{!authorFilter&&<p className="mt-1 text-sm text-muted-foreground">{compact.inTopic&&compact.recommendedOnly?t('关闭推荐开关可查看全部未读帖子。'):searchQuery?t('可以换一个关键词，或调整当前筛选条件。'):t('调整筛选条件可以查看其他内容。')}</p>}</div></div>)}
+              </div> : <div className="grid min-h-80 place-items-center px-6 text-center"><div>{searchingPosts?<Search className="mx-auto size-8 text-muted-foreground" />:<Check className="mx-auto size-8 text-primary" />}<h2 className="mt-4 font-semibold">{compact.inTopic&&compact.recommendedOnly?(compact.selectedTopic?.unassessedUnreadCount?t('本主题暂无推荐，部分帖子尚未评估'):t('本主题暂无推荐帖子')):searchingPosts&&!authorFilter?t('没有找到匹配内容'):manualYouTube?(authorBlocked?t('频道已暂停，恢复后可补抓视频'):t('还没有视频，点击右上角刷新按钮补抓')):authorFilter?t('暂时没有该作者的帖子'):t('这里已经看完了')}</h2>{!authorFilter&&!searchingPosts&&<p className="mt-1 text-sm text-muted-foreground">{compact.inTopic&&compact.recommendedOnly?t('关闭推荐开关可查看全部未读帖子。'):t('调整筛选条件可以查看其他内容。')}</p>}</div></div>)}
             {(showingAggregates&&!compact.inTopic)&&timelineSummaryStatus==='stale'&&<div className="flex items-center justify-center gap-2 px-6 py-2 text-sm text-muted-foreground" role="status"><span>{t('统计暂不可用，不影响继续阅读')}</span><Button variant="outline" size="sm" onClick={()=>setTimelineSummaryRetry(value=>value+1)}>{t('重试统计')}</Button></div>}
             <div ref={loadMoreMarker} data-list-pagination-footer className="px-6 py-5 text-center text-sm text-muted-foreground" role="status">{postsError?<div className="flex flex-col items-center gap-2"><span>{postsError}</span><span>{t('列表尚未加载完')}</span><Button variant="outline" size="sm" onClick={()=>postsRefreshRequired||!nextCursor?setRefreshVersion(value=>value+1):void loadMore()}>{postsRefreshRequired?t('刷新列表'):t('重试')}</Button></div>:(loadingPosts?(authorFilter&&pullRefreshing?null:t('正在加载…')):showingAggregates?`${t('已加载')} ${entryOrder.length} ${t('项 ·')} ${nextCursor?t('还有后续'):t('已到当前列表末尾')}${timelineSummaryStatus==='ready'?` ${t('· 当前未读')} ${unreadTotal} ${t('项')}`:timelineSummaryStatus==='loading'?' ' + t('· 正在统计'):''}`:
               retainedCategoryCount ? `${t('已加载')} ${visiblePosts.length} ${t('条 · 含暂留')} ${retainedCategoryCount} ${t('条')}${nextCursor?' ' + t('· 还有后续'):''}` :
+              keywordResults ? (nextCursor ? `${t('已加载')} ${posts.length} ${t('条')} ${t('· 还有后续')}` : `${t('已加载全部')} ${posts.length} ${t('条')}`) :
               nextCursor?`${t('已加载')} ${posts.length} / ${postTotal} ${t('条')}`:(posts.length?`${t('已加载全部')} ${postTotal} ${t('条')}`:''))}</div>
             {authorFilter&&!manualYouTube&&(!podcastAuthorId||authorChannel?.manageable)&&!(authorChannel?.manageable&&authorBlocked)&&
               <AuthorHistory key={currentListIdentity} author={authorFilter} userId={authorId} channelId={podcastAuthorId ? null : authorChannelId} instances={collectors}

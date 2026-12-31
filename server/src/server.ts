@@ -48,7 +48,7 @@ import { appendAiSearchLinks, buildExplainPrompt, formatAiPostContext, normalize
 import { aggregateMemberFilterPlan, getAggregate, getAggregates, getAggregateSnapshot, aggregateReadScope, aggregateMatchingCounts, aggregateCountsByKey, aggregateGroupQualityScores, isXPostId, matchingMembers, markAggregateRead, quotedXPostIdOf, rememberFollowUp, upgradeAggregateHeader, writeQuotedXPostId, type AggregateMemberFilters } from './aggregate.js';
 import { discussionPage } from './discussion-detail.js';
 import { refreshReaderTrees } from './reader-tree-index.js';
-import { parseContentFilter, contentFlags, contentFilterParams } from '../shared/reader-content-filter.js';
+import { parseContentFilter, contentFlags, contentFilterParams, type PostPlatform } from '../shared/reader-content-filter.js';
 import { recordCompletedDialogue, rememberReadableArticle, syncPostContent } from './reader-content-state.js';
 import { videoPredicate } from './post-media.js';
 import { contentFilter, contentIndex, queryTimeline, TimelineQueryError, encodeMemberCursor, decodeMemberCursor, summaryContext, decodeSummaryContext } from './timeline-query.js';
@@ -58,7 +58,10 @@ import { createTimelineSummaryService } from './timeline-summary.js';
 import { createTimelineRootDiscovery, missingPostReferences } from './timeline-root-discovery.js';
 import { resolveBroadcastUrl, shortLinksFromText } from './x-broadcast.js';
 import { normalizeTopicFilter, timelineFilterPlan } from './topic-filters.js';
+import { searchIndexPending } from './reader-search-index.js';
+import { shortKeyword } from '../shared/reader-search.js';
 import { createReaderSearch } from './reader-search.js';
+import { suggestAuthors } from './search-timeline.js';
 import { retireTopicCompactions } from './topic-compaction.js';
 import { mediaFileResponse, mediaResponse } from './media-http-cache.js';
 import { diagnosticAction, diagnosticCounts, diagnosticPhase, diagnosticRequest, startPerfDiagnostics } from './perf-diagnostics.js';
@@ -72,7 +75,7 @@ const postAiModel = createPostAiModel({models});
 const backgroundModelSlot = createBackgroundModelSlot();
 const runMetrics = createRunMetricsService(dbFile);
 const timelineSummaries = createTimelineSummaryService(dbFile);
-const readerSearch = createReaderSearch(dbFile);
+const readerSearch = createReaderSearch(dbFile,{backfill: !maintenanceMode && searchIndexPending(db)});
 
 type SocketClient=Machine;
 type Observation = {
@@ -2022,6 +2025,28 @@ function parseContentQuery(req: HonoRequest) {
   return parseContentFilter(params);
 }
 
+// Author pages and in-list author filters resolve the same post identities.
+// In particular a subscription is not a crawl source (For You, lists, manual imports).
+function authorPosts(platform:PostPlatform, id:string, handle:string|null=null) {
+  if(platform==='youtube') return {
+    sql:`p.id IN (SELECT id FROM posts WHERE x_post_id GLOB 'yt:*' AND first_source_id IN (
+      SELECT source_id FROM youtube_sources WHERE channel_id=? OR (channel_id IS NULL AND identifier=?))
+      UNION SELECT post_id FROM youtube_videos WHERE channel_id=?)`, values:[id,id,id]
+  };
+  if(platform==='xyz') return {
+    sql:'p.id IN (SELECT e.post_id FROM podcast_episodes e JOIN podcast_sources s ON s.source_id=e.source_id WHERE s.pid=?)',
+    values:[id]
+  };
+  return {sql:xAuthorPostsSql,values:[id,handle]};
+}
+
+app.get('/api/search-authors',c=>{
+  const query=c.req.query('q')?.trim()||'';
+  if(unicodeLength(query)>100)return c.json({error:'搜索关键词过长'},400);
+  c.header('Cache-Control','no-store');
+  return c.json({authors:suggestAuthors(db,query)});
+});
+
 app.get('/api/posts',async(c)=>{
   const started=performance.now();let checkpoint=started;
   const timings:string[]=[];
@@ -2037,8 +2062,20 @@ app.get('/api/posts',async(c)=>{
   const author=youtubeChannel||podcastChannel?null:requestedAuthor?normalizeAuthorHandle(requestedAuthor):'';
   if(requestedAuthor&&!author&&!youtubeChannel&&!podcastChannel)return c.json({error:'作者标识无效'},400);
   const search=youtubeChannel||podcastChannel?'':c.req.query('q')?.trim()||'';
+  if(shortKeyword(search))return c.json({error:'关键词至少需要 3 个字符'},400);
   if(unicodeLength(search)>100)return c.json({error:'搜索关键词过长'},400);
   const authorMode=Boolean(author||youtubeChannel||podcastChannel);
+  const subscriptionId=c.req.query('subscriptionId');
+  let scope:ReturnType<typeof authorPosts>|undefined;
+  if(subscriptionId!==undefined){
+    if(authorMode||!/^[1-9]\d*$/.test(subscriptionId)||!Number.isSafeInteger(Number(subscriptionId)))
+      return c.json({error:'作者标识无效'},400);
+    const row=db.prepare('SELECT platform,external_id,identifier FROM subscriptions WHERE id=? AND external_id IS NOT NULL')
+      .get(Number(subscriptionId)) as {platform:PostPlatform;external_id:string;identifier:string|null}|undefined;
+    if(!row)return c.json({error:'找不到作者'},404);
+    scope=authorPosts(row.platform,row.external_id,row.identifier);
+  }
+  const useReaderSearch=Boolean(search||scope);
   const sourceIdsRaw=!authorMode?(c.req.query('sourceIds')??c.req.query('sourceId')):undefined;
   let sourceIds:number[]=[];
   if(sourceIdsRaw!==undefined){
@@ -2064,10 +2101,19 @@ app.get('/api/posts',async(c)=>{
   const extra = authorMode ? {} : parseContentQuery(c.req);
   if (!extra) return c.json({error:'内容筛选无效，请刷新页面后重新选择'},400);
   const index=contentIndex(extra);
-  const channelFrom=index&&!favoriteMode ? `posts p INDEXED BY ${index}` : undefined;
+  // The identity subquery already resolves a narrow set of rowids. Forcing the
+  // general timeline/search indexes here would walk an entire archive per author.
+  const channelFrom=scope ? 'posts p NOT INDEXED' : index&&!favoriteMode ? `posts p INDEXED BY ${index}` : undefined;
   const statsFrom=channelFrom??(favoriteMode?'posts p INDEXED BY idx_posts_favorited_timeline':'posts p');
   const extraPlan=contentFilter('p',extra);
-  const contentKey=contentFilterParams(extra).toString();
+  const cursorParams=contentFilterParams(extra);
+  if(subscriptionId){cursorParams.set('subscriptionId',subscriptionId);cursorParams.set('q',search);}
+  if(search){
+    cursorParams.set('q',search);
+    if(favoriteMode)cursorParams.set('favorite',favoriteKind??'all');
+    if(c.req.query('sort')==='quality')cursorParams.set('sort','quality');
+  }
+  const contentKey=cursorParams.toString();
   const qualityMin=Number(c.req.query('qualityMin')??0),qualityMax=Number(c.req.query('qualityMax')??10);
   let qualityRange:[number,number]|undefined;
   if(!authorMode){
@@ -2075,7 +2121,8 @@ app.get('/api/posts',async(c)=>{
       return c.json({error:'质量分数区间无效'},400);
     if(qualityMin!==0||qualityMax!==10)qualityRange=[qualityMin,qualityMax];
   }
-  const categoryStatClauses:string[]=[extraPlan.sql];const categoryStatValues:Array<string|number>=[...extraPlan.values];
+  const categoryStatClauses:string[]=[extraPlan.sql];const categoryStatValues:Array<string|number|null>=[...extraPlan.values];
+  if(scope){categoryStatClauses.push(scope.sql);categoryStatValues.push(...scope.values);}
   // Filter before taking the most recent 1,000 posts. Category and keyword
   // selections stay outside this sample, as before.
   if(qualityRange){categoryStatClauses.push('p.quality_score BETWEEN ? AND ?');categoryStatValues.push(...qualityRange);}
@@ -2093,20 +2140,20 @@ app.get('/api/posts',async(c)=>{
     const index=!contentKey?'idx_posts_reader_search':unreadMode?'idx_posts_reader_unread':'idx_posts_reader_timeline';
     categoryFromPosts=`posts p INDEXED BY ${index}`;
   }
-  const categories=authorMode||videoQueue?undefined:{sql:`SELECT category,count(*) AS count FROM (SELECT COALESCE(NULLIF(TRIM(p.category),''),'其他') AS category FROM ${categoryFromPosts} WHERE ${categoryStatClauses.join(' AND ')} ORDER BY ${orderTime} DESC,p.id DESC LIMIT 1000) recent GROUP BY category ORDER BY count DESC,category COLLATE NOCASE`,values:categoryStatValues};
-  let categoryStats=!search&&categories?db.prepare(categories.sql).all(...categories.values) as Array<{category:string;count:number}>:[];
+  const categories=authorMode||videoQueue||(search&&c.req.query('qualityStats')!=='1')?undefined:{sql:`SELECT category,count(*) AS count FROM (SELECT COALESCE(NULLIF(TRIM(p.category),''),'其他') AS category FROM ${categoryFromPosts} WHERE ${categoryStatClauses.join(' AND ')} ORDER BY ${orderTime} DESC,p.id DESC LIMIT 1000) recent GROUP BY category ORDER BY count DESC,category COLLATE NOCASE`,values:categoryStatValues};
+  let categoryStats=!useReaderSearch&&categories?db.prepare(categories.sql).all(...categories.values) as Array<{category:string;count:number}>:[];
   timed('categories');
   const identity=authorMode&&author&&!youtubeChannel&&!podcastChannel?xIdentity(c.req.query('userId'),author):undefined
   if(c.req.query('userId') && !identity)return c.json({error:'无法确认作者身份，请刷新'},400)
   const stableAuthor=identity?.userId
   const bySource=manualChannel && !manualChannel.channelId;
-  const clauses=bySource ? ["p.x_post_id GLOB 'yt:*' AND p.first_source_id=?"]
-    : youtubeChannel ? [`p.id IN (SELECT id FROM posts WHERE x_post_id GLOB 'yt:*' AND first_source_id IN (
-    SELECT source_id FROM youtube_sources WHERE channel_id=? OR (channel_id IS NULL AND identifier=?))
-    UNION SELECT post_id FROM youtube_videos WHERE channel_id=?)`]
-    : podcastChannel ? ["p.id IN (SELECT e.post_id FROM podcast_episodes e JOIN podcast_sources s ON s.source_id=e.source_id WHERE s.pid=?)"]
-    : stableAuthor?[xAuthorPostsSql]:authorMode?['p.author_handle=? COLLATE NOCASE']:['1=1'];
-  const values:Array<string|number|null>=bySource?[manualChannel.id]:youtubeChannel?[youtubeChannel,youtubeChannel,youtubeChannel]:podcastChannel?[podcastChannel]:stableAuthor?[stableAuthor,identity?.handle??null]:authorMode?[author]:[];
+  const owner=bySource ? {sql:"p.x_post_id GLOB 'yt:*' AND p.first_source_id=?",values:[manualChannel.id]}
+    : youtubeChannel ? authorPosts('youtube',youtubeChannel)
+    : podcastChannel ? authorPosts('xyz',podcastChannel)
+    : stableAuthor ? authorPosts('x',stableAuthor,identity?.handle)
+    : authorMode ? {sql:'p.author_handle=? COLLATE NOCASE',values:[author]} : undefined;
+  const clauses=owner?[owner.sql]:['1=1'];
+  const values:Array<string|number|null>=owner?[...owner.values]:[];
   if(author&&!youtubeChannel)clauses.push('NOT (p.context_only=1 AND EXISTS(SELECT 1 FROM repost_sightings rs WHERE rs.x_post_id=p.x_post_id))');
   if(!authorMode&&!favoriteMode)clauses.push('p.context_only=0');
   if(unreadMode) clauses.push('p.is_read=0');
@@ -2123,13 +2170,14 @@ app.get('/api/posts',async(c)=>{
   const categoryUnreadFrom=categoryFrom&&unreadMode?'posts p INDEXED BY idx_posts_reader_category_unread':null;
   clauses.push(extraPlan.sql);values.push(...extraPlan.values);
   const qualityStatsFrom=channelFrom??categoryUnreadFrom??categoryFrom??statsFrom;
-  if(!search&&!authorMode&&c.req.query('qualityStats')==='1'){
+  if(!useReaderSearch&&!authorMode&&c.req.query('qualityStats')==='1'){
     const histogram=db.prepare(`SELECT quality_score AS score,count(*) AS count FROM ${qualityStatsFrom} WHERE ${clauses.join(' AND ')} AND p.quality_score BETWEEN 0 AND 10 GROUP BY quality_score`).all(...values) as Array<{score:number;count:number}>;
     const counts=new Map(histogram.map((item)=>[Number(item.score),Number(item.count)]));qualityStats=Array.from({length:11},(_,score)=>({score,count:counts.get(score)??0}));
     unscoredCount=Number((db.prepare(`SELECT count(*) AS count FROM ${qualityStatsFrom} WHERE ${clauses.join(' AND ')} AND p.quality_score IS NULL`).get(...values) as {count:number}).count);
   }
-  if(qualityRange&&!search){clauses.push('p.quality_score BETWEEN ? AND ?');values.push(...qualityRange);}
-  if(!authorMode&&!favoriteMode){const shared=timelineFilterPlan(normalizeTopicFilter({...c.req.query(),...(search?{q:'',qualityMin:0,qualityMax:10}:{})}),Date.now(),unreadMode);clauses.splice(0,clauses.length,shared.sql,extraPlan.sql);values.splice(0,values.length,...shared.values,...extraPlan.values);}
+  if(qualityRange&&!useReaderSearch){clauses.push('p.quality_score BETWEEN ? AND ?');values.push(...qualityRange);}
+  if(!authorMode&&!favoriteMode){const shared=timelineFilterPlan(normalizeTopicFilter({...c.req.query(),...(useReaderSearch?{q:'',qualityMin:0,qualityMax:10}:{})}),Date.now(),unreadMode);clauses.splice(0,clauses.length,shared.sql,extraPlan.sql);values.splice(0,values.length,...shared.values,...extraPlan.values);}
+  if(scope){clauses.push(scope.sql);values.push(...scope.values);}
   if(videoQueue)clauses.push(videoPredicate('p.media_type'));
   // Recent unread timelines must range-scan by time, not scan historical scores and sort.
   // Favorites must first restrict to saved posts, including quality and unread counts.
@@ -2141,7 +2189,7 @@ app.get('/api/posts',async(c)=>{
   timed('filters');
   const requestedLimit=Number(c.req.query('limit'));const limit=Math.min(Math.max(Number.isInteger(requestedLimit)&&requestedLimit>0?requestedLimit:50,1),100);
   const countFrom=channelFrom??(contentKey&&!search?listFrom:!authorMode&&!favoriteMode&&(search||!category)?'posts p INDEXED BY idx_posts_reader_search':categoryUnreadFrom??categoryFrom??listFrom);
-  let totals=search||videoQueue?{total:0,unreadTotal:0}:db.prepare(`SELECT count(*) AS total,${unreadMode?'count(*)':'count(*) FILTER (WHERE p.is_read=0)'} AS unreadTotal FROM ${countFrom} WHERE ${clauses.join(' AND ')}`).get(...values) as {total:number;unreadTotal:number};
+  let totals:{total?:number;unreadTotal?:number}=useReaderSearch||videoQueue?{total:0,unreadTotal:0}:db.prepare(`SELECT count(*) AS total,${unreadMode?'count(*)':'count(*) FILTER (WHERE p.is_read=0)'} AS unreadTotal FROM ${countFrom} WHERE ${clauses.join(' AND ')}`).get(...values) as {total:number;unreadTotal:number};
   timed('count');
   const cursorRaw=c.req.query('cursor');let cursor:{sortTime:string;id:number;qualityScore?:number}|null=null;
   if(cursorRaw){try{const decoded=JSON.parse(Buffer.from(cursorRaw,'base64url').toString()) as Record<string,unknown>;if((decoded.contentKey??'')!==contentKey||typeof decoded.sortTime!=='string'||!Number.isInteger(decoded.id)||(qualityMode&&(!Number.isInteger(decoded.qualityScore)||Number(decoded.qualityScore)<-1||Number(decoded.qualityScore)>10)))throw new Error();cursor={sortTime:decoded.sortTime,id:Number(decoded.id),qualityScore:qualityMode?Number(decoded.qualityScore):undefined};}catch{return c.json({error:'分页游标无效'},400);}}
@@ -2149,11 +2197,11 @@ app.get('/api/posts',async(c)=>{
   if(cursor){if(qualityMode){pageClauses.push(`(COALESCE(p.quality_score,-1) < ? OR (COALESCE(p.quality_score,-1) = ? AND (${orderTime} < ? OR (${orderTime} = ? AND p.id < ?))))`);pageValues.push(cursor.qualityScore!,cursor.qualityScore!,cursor.sortTime,cursor.sortTime,cursor.id);}else{pageClauses.push(`(${orderTime} < ? OR (${orderTime} = ? AND p.id < ?))`);pageValues.push(cursor.sortTime,cursor.sortTime,cursor.id);}}
   const orderBy=qualityMode?`COALESCE(p.quality_score,-1) DESC,${orderTime} DESC,p.id DESC`:`${orderTime} DESC,p.id DESC`;
   let rows:Array<Record<string,unknown>>;
-  if(search){
+  if(useReaderSearch){
     try {
       // Do not join an older in-flight snapshot after a write on the server connection.
       const revision=Number(db.prepare('SELECT total_changes() AS n').get()?.n);
-      const matched=await readerSearch.get({from:countFrom,where:clauses.join(' AND '),values,search,orderTime,unread:unreadMode,qualityMode,qualityRange,qualityStats:!authorMode&&c.req.query('qualityStats')==='1',cursor,limit,orderBy,categories},c.req.raw.signal,revision);
+      const matched=await readerSearch.get({from:countFrom,where:clauses.join(' AND '),values,search,contentOnly:Boolean(scope),timelineOrder:!scope&&!authorMode&&!favoriteMode,favorites:favoriteMode,orderTime,unread:unreadMode,qualityMode,qualityRange,qualityStats:!authorMode&&c.req.query('qualityStats')==='1',cursor,limit,orderBy,categories},c.req.raw.signal,revision);
       totals={total:matched.total,unreadTotal:matched.unreadTotal};
       qualityStats=matched.qualityStats;unscoredCount=matched.unscoredCount;
       rows=matched.rows;categoryStats=matched.categoryStats;

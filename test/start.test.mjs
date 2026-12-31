@@ -44,7 +44,7 @@ function fixture(t) {
       http.close(() => process.exit(0))
     })
   `)
-  for (const name of ['reader-search-worker', 'run-metrics-worker', 'timeline-summary-worker', 'chatgpt-auth']) {
+  for (const name of ['reader-search-worker', 'reader-search-backfill', 'run-metrics-worker', 'timeline-summary-worker', 'chatgpt-auth']) {
     put('server/dist/' + name + '.mjs')
   }
   put('server/dist/web/index.html', '<html></html>')
